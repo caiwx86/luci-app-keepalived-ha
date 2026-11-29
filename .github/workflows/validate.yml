@@ -1,0 +1,58 @@
+name: validate
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+
+      - name: POSIX shell syntax
+        run: |
+          set -e
+          for f in $(git ls-files 'files/*'); do
+            if head -n 1 "$f" | grep -q '^#!/bin/sh'; then
+              echo "checking $f"
+              dash -n "$f"
+            fi
+          done
+
+      - name: ShellCheck
+        run: |
+          set -e
+          files=$(git ls-files 'files/*' | while read -r f; do
+            head -n 1 "$f" | grep -q '^#!/bin/sh' && echo "$f"
+          done)
+          shellcheck -s sh -S warning -e SC2034 -f gcc $files
+
+      - name: JSON files
+        run: |
+          set -e
+          for f in $(git ls-files '*.json'); do python3 -m json.tool "$f" > /dev/null; done
+
+      - name: LuCI views syntax
+        run: |
+          set -e
+          for f in $(git ls-files '*.js'); do node --check "$f"; done
+
+      - name: Package install list matches the tree
+        run: |
+          set -e
+          grep -o '\./files/[^[:space:]]*' Makefile | sed 's|^\./||' | sort -u > /tmp/listed
+          git ls-files files | sort > /tmp/actual
+          diff -u /tmp/listed /tmp/actual

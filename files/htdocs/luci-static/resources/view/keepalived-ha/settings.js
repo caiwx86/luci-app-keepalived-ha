@@ -23,10 +23,22 @@ return view.extend({
 		return uci.load('keepalived-ha');
 	},
 
-	apply: function (map) {
-		return map.save().then(function () {
+	commit: function () {
+		return this.map.save().then(function () {
 			return uci.apply();
-		}).then(function () {
+		});
+	},
+
+	handleSave: function () {
+		return this.commit().then(function () {
+			ui.addNotification(null, E('p', {}, T('已保存', 'Saved')), 'info');
+		}).catch(function (e) {
+			ui.addNotification(null, E('p', {}, String(e.message || e)), 'danger');
+		});
+	},
+
+	handleSaveApply: function () {
+		return this.commit().then(function () {
 			return fs.exec(INITD, [ 'reload' ]);
 		}).then(function (res) {
 			if (res.code !== 0)
@@ -35,6 +47,10 @@ return view.extend({
 		}).catch(function (e) {
 			ui.addNotification(null, E('p', {}, String(e.message || e)), 'danger');
 		});
+	},
+
+	handleReset: function () {
+		return this.map.reset();
 	},
 
 	render: function () {
@@ -220,30 +236,7 @@ return view.extend({
 		o = s.option(form.Flag, 'conntrack', T('MASTER 时执行 conntrackd -c（实验）', 'Run conntrackd -c on MASTER (experimental)'));
 		o.default = '0';
 
-		return map.render().then(function (node) {
-			return E('div', {}, [
-				node,
-				E('div', { 'class': 'cbi-page-actions' }, [
-					E('button', {
-						'class': 'cbi-button cbi-button-save',
-						'click': ui.createHandlerFn(this, function () {
-							return map.save().then(function () {
-								return uci.apply();
-							}).then(function () {
-								ui.addNotification(null, E('p', {}, T('已保存并提交', 'Saved and committed')), 'info');
-							});
-						})
-					}, [ T('保存', 'Save') ]),
-					E('button', {
-						'class': 'cbi-button cbi-button-apply',
-						'click': ui.createHandlerFn(this, function () { return this.apply(map); })
-					}, [ T('保存并应用', 'Save & Apply') ]),
-					E('button', {
-						'class': 'cbi-button cbi-button-reset',
-						'click': ui.createHandlerFn(this, function () { return map.reset(); })
-					}, [ T('重置', 'Reset') ])
-				])
-			]);
-		}.bind(this));
+		this.map = map;
+		return map.render();
 	}
 });

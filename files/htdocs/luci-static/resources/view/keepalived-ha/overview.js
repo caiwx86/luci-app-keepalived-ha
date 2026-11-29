@@ -166,5 +166,10 @@ return view.extend({
 		poll.add(L.bind(this.refresh, this), 5);
 
 		return E('div', {}, [ this.statusNode, buttons ]);
-	}
+	},
+
+	// Status page only: suppress LuCI's standard Save/Apply footer.
+	handleSave: null,
+	handleSaveApply: null,
+	handleReset: null
 });

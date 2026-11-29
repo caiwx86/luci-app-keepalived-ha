@@ -58,28 +58,37 @@ return view.extend({
 		o = s.option(form.Value, 'vip_prefix', T('掩码长度', 'Prefix length'));
 		o.datatype = 'range(1,32)';
 
-		return map.render().then(function (node) {
-			return E('div', {}, [
-				node,
-				E('div', { 'class': 'cbi-page-actions' }, [
-					E('button', {
-						'class': 'cbi-button cbi-button-apply',
-						'click': ui.createHandlerFn(this, function () {
-							return map.save().then(function () {
-								return uci.apply();
-							}).then(function () {
-								return fs.exec(INITD, [ 'reload' ]);
-							}).then(function (res) {
-								if (res.code !== 0)
-									throw new Error((res.stderr || '').trim() || T('配置校验失败', 'Validation failed'));
-								ui.addNotification(null, E('p', {}, T('已保存并生效', 'Saved and applied')), 'info');
-							}).catch(function (e) {
-								ui.addNotification(null, E('p', {}, String(e.message || e)), 'danger');
-							});
-						})
-					}, [ T('保存并应用', 'Save & Apply') ])
-				])
-			]);
-		}.bind(this));
+		this.map = map;
+		return map.render();
+	},
+
+	commit: function () {
+		return this.map.save().then(function () {
+			return uci.apply();
+		});
+	},
+
+	handleSave: function () {
+		return this.commit().then(function () {
+			ui.addNotification(null, E('p', {}, T('已保存', 'Saved')), 'info');
+		}).catch(function (e) {
+			ui.addNotification(null, E('p', {}, String(e.message || e)), 'danger');
+		});
+	},
+
+	handleSaveApply: function () {
+		return this.commit().then(function () {
+			return fs.exec(INITD, [ 'reload' ]);
+		}).then(function (res) {
+			if (res.code !== 0)
+				throw new Error((res.stderr || '').trim() || T('配置校验失败，服务未重载', 'Validation failed, service not reloaded'));
+			ui.addNotification(null, E('p', {}, T('配置已保存并生效', 'Configuration saved and applied')), 'info');
+		}).catch(function (e) {
+			ui.addNotification(null, E('p', {}, String(e.message || e)), 'danger');
+		});
+	},
+
+	handleReset: function () {
+		return this.map.reset();
 	}
 });

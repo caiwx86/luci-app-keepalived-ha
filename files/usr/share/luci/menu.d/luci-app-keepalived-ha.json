@@ -12,7 +12,7 @@
 	},
 
 	"admin/services/keepalived-ha/overview": {
-		"title": "Overview",
+		"title": "概览",
 		"order": 10,
 		"action": {
 			"type": "view",
@@ -24,7 +24,7 @@
 	},
 
 	"admin/services/keepalived-ha/settings": {
-		"title": "Settings",
+		"title": "设置",
 		"order": 20,
 		"action": {
 			"type": "view",
@@ -36,7 +36,7 @@
 	},
 
 	"admin/services/keepalived-ha/instances": {
-		"title": "Instances",
+		"title": "实例",
 		"order": 30,
 		"action": {
 			"type": "view",
@@ -48,7 +48,7 @@
 	},
 
 	"admin/services/keepalived-ha/logs": {
-		"title": "Logs",
+		"title": "日志",
 		"order": 40,
 		"action": {
 			"type": "view",

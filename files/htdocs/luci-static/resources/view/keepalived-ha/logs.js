@@ -55,5 +55,10 @@ return view.extend({
 				}, [ T('刷新', 'Refresh') ])
 			])
 		]);
-	}
+	},
+
+	// Read-only page: suppress LuCI's standard Save/Apply footer.
+	handleSave: null,
+	handleSaveApply: null,
+	handleReset: null
 });

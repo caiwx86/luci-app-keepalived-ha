@@ -88,13 +88,13 @@ WEIGHT=$(ka_cfg general health_weight "-110")
 CHECK_INTERVAL=$(ka_cfg general check_interval "$(ka_cfg main check_interval 3)")
 FALL=$(ka_cfg general fail_threshold "$(ka_cfg main fail_threshold 3)")
 RISE=$(ka_cfg general recover_threshold "$(ka_cfg main recover_threshold 2)")
-CHECK_TARGETS=$(ka_cfg general check_targets "")
+CHECK_TARGETS=$(ka_cfg general check_targets "ping:223.5.5.5,ping:119.29.29.29")
 # Internal escape hatch: the init script retries without health tracking when
 # keepalived rejects the script (e.g. a firmware whose / is not root-owned).
 if ka_bool "${KA_NO_HEALTH:-0}"; then
 	CHECK_TARGETS=""
 fi
-CHECK_MODE=$(ka_cfg general check_mode all)
+CHECK_MODE=$(ka_cfg general check_mode any)
 
 # ------------------------------------------------------------- validation ---
 if [ -z "$VIP" ] && [ -z "$VIP6" ]; then

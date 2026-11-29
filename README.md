@@ -118,8 +118,8 @@ VIP 必须是 **第三个地址**，不能等于任何一台设备的真实 IP�
 | `preempt` / `preempt_delay` | 1 / 30 | 抢占及抢占延迟（默认 30 秒，吸收重启抖动） |
 | `unicast` / `peer_ip` / `peer_ip6` | 0 / - / - | 单播模式，解决 IGMP snooping、AP 隔离导致组播不通 |
 | `instance_name` | VI_LAN | 实例名，出现在状态文件和日志里 |
-| `check_targets` | - | 健康检查目标，逗号分隔，见 §6 |
-| `check_mode` | all | `all` 全部通过才健康 / `any` 任一通过 |
+| `check_targets` | `ping:223.5.5.5,ping:119.29.29.29` | 健康检查目标，逗号分隔，见 §6 |
+| `check_mode` | any | `all` 全部通过才健康 / `any` 任一通过（默认，配合两个目标更稳） |
 | `check_interval` | 3 | 检查间隔，同时是 keepalived `interval` |
 | `check_timeout` | 2 | 单个目标超时 |
 | `fail_threshold` / `recover_threshold` | 3 / 2 | keepalived `fall` / `rise` |
@@ -337,6 +337,7 @@ git checkout v2.0.0-tests -- tests                   # 需要时恢复
 - 降权值：检查失败时 priority + health_weight 必须低于对端优先级，否则不会切换。默认 -110 可让 150 的从路由降到 40，低于主路由 50
 - 超时预算：所有目标**并行**探测，单个探测受 check_timeout 限制，实际被限制在“检查间隔 - 1”秒内；keepalived 的脚本超时由 genconf 设为 check_timeout + 1，避免丢一个包就被判脚本超时
 - 检查结果写入 /var/run/keepalived-ha/checks，概览页展示
+- 保存并应用时，LuCI 会先用当前填写的目标做一次探测；不可达会拒绝保存并提示更换目标（不写入 UCI）
 
 ### 14.2.1 时间参数默认值与建议
 

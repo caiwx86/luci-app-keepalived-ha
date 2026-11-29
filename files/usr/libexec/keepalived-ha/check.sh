@@ -12,8 +12,28 @@
 [ -n "$KA_LIBEXEC" ] || KA_LIBEXEC="/usr/libexec/keepalived-ha"
 . "$KA_LIBEXEC/lib.sh"
 
-TARGETS=$(ka_cfg general check_targets "")
-MODE=$(ka_cfg general check_mode all)
+# CLI mode used by the LuCI save handler: check.sh --targets LIST [--mode any|all]
+CLI=0
+CLI_TARGETS=""
+CLI_MODE=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--targets) CLI_TARGETS="$2"; CLI=1; shift 2 ;;
+		--mode) CLI_MODE="$2"; shift 2 ;;
+		*) shift ;;
+	esac
+done
+
+if [ -n "$CLI_TARGETS" ]; then
+	TARGETS="$CLI_TARGETS"
+else
+	TARGETS=$(ka_cfg general check_targets "ping:223.5.5.5,ping:119.29.29.29")
+fi
+if [ -n "$CLI_MODE" ]; then
+	MODE="$CLI_MODE"
+else
+	MODE=$(ka_cfg general check_mode any)
+fi
 TIMEOUT=$(ka_cfg general check_timeout 2)
 case "$TIMEOUT" in ''|*[!0-9]*) TIMEOUT=2 ;; esac
 [ "$TIMEOUT" -ge 1 ] && [ "$TIMEOUT" -le 10 ] || TIMEOUT=2
@@ -163,10 +183,15 @@ else
 	[ "$FAILED" -eq 0 ] && RC=0 || RC=1
 fi
 
-{
-	printf 'ok=%s\n' "$RC"
-	printf 'ts=%s\n' "$(ka_now)"
-	printf 'detail=%s\n' "$DETAIL"
-} | ka_write_atomic "$KA_STATE_DIR/checks" 2>/dev/null
+if [ "$CLI" = "1" ]; then
+	# do not clobber the live check state with a one-off validation
+	printf '%s\n' "$DETAIL"
+else
+	{
+		printf 'ok=%s\n' "$RC"
+		printf 'ts=%s\n' "$(ka_now)"
+		printf 'detail=%s\n' "$DETAIL"
+	} | ka_write_atomic "$KA_STATE_DIR/checks" 2>/dev/null
+fi
 
 exit "$RC"

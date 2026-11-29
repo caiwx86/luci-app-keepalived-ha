@@ -4,7 +4,8 @@
 		"read": {
 			"file": {
 				"/usr/libexec/keepalived-ha/status.sh": [ "exec" ],
-				"/usr/libexec/keepalived-ha/logs.sh": [ "exec" ]
+				"/usr/libexec/keepalived-ha/logs.sh": [ "exec" ],
+				"/usr/libexec/keepalived-ha/check.sh": [ "exec" ]
 			},
 			"uci": [ "keepalived-ha" ]
 		},

@@ -19,13 +19,50 @@ function T(zh, en) {
 	return String(lang).toLowerCase().indexOf('zh') === 0 ? zh : en;
 }
 
+// Probe the targets currently entered in the form before anything is written
+// to UCI. Returns null when they are reachable (or empty), otherwise a short
+// failure description for the notification.
+function probeTargets() {
+	var row = document.getElementById('cbi-keepalived-ha-general-check_targets');
+	var input = row ? row.querySelector('input') : null;
+	var targets = input ? String(input.value || '').trim() : '';
+
+	if (!targets)
+		return Promise.resolve(null);
+
+	var mrow = document.getElementById('cbi-keepalived-ha-general-check_mode');
+	var msel = mrow ? mrow.querySelector('select') : null;
+	var mode = msel ? msel.value : 'any';
+
+	return fs.exec('/usr/libexec/keepalived-ha/check.sh', [ '--targets', targets, '--mode', mode ])
+		.then(function (res) {
+			if (res.code === 0)
+				return null;
+			var out = String(res.stdout || '').replace(/\s+/g, ' ').trim();
+			return out || T('目标无响应', 'no response');
+		})
+		.catch(function () {
+			return T('健康检查脚本执行失败', 'health check script failed');
+		});
+}
+
 return view.extend({
 	load: function () {
 		return uci.load('keepalived-ha');
 	},
 
 	commit: function () {
-		return this.map.save().then(function () {
+		var self = this;
+		return probeTargets().then(function (fail) {
+			if (fail !== null)
+				throw new Error(T('检查目标不可达：', 'Check targets unreachable: ') + fail + ' ' +
+					T('请更换检查目标后再保存。', 'Change them before saving.'));
+			return self.map.save();
+		}).then(function () {
+			// uci.apply() returns ENODATA when nothing changed (e.g. the user
+			// pressed Save & Apply twice); treat that as success.
+			if (Object.keys(uci.changes()).length === 0)
+				return;
 			return uci.apply();
 		});
 	},
@@ -184,14 +221,14 @@ return view.extend({
 
 		// ------------------------------------------------------------ health --
 		o = s.taboption('health', form.Value, 'check_targets', T('检查目标', 'Check targets'));
-		o.default = '';
-		o.description = T('英文逗号分隔：ping:1.1.1.1, tcp:1.1.1.1:53, http:http://x/health, cmd:pgrep -f openclash',
-			'Comma separated: ping:1.1.1.1, tcp:1.1.1.1:53, http:http://x/health, cmd:pgrep -f openclash');
+		o.default = 'ping:223.5.5.5,ping:119.29.29.29';
+		o.description = T('默认 ping 两个公共 DNS；格式：ping:1.1.1.1, tcp:1.1.1.1:53, http:http://x/health, cmd:pgrep -f openclash',
+			'Defaults to two public DNS; format: ping:1.1.1.1, tcp:1.1.1.1:53, http:http://x/health, cmd:pgrep -f openclash');
 
 		o = s.taboption('health', form.ListValue, 'check_mode', T('判定方式', 'Check mode'));
 		o.value('all', T('全部通过才算健康', 'All must pass'));
 		o.value('any', T('任一通过即健康', 'Any one is enough'));
-		o.default = 'all';
+		o.default = 'any';
 
 		o = s.taboption('health', form.Value, 'check_interval', T('检查间隔（秒）', 'Check interval (s)'));
 		o.default = '3';

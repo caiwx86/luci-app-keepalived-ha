@@ -1,0 +1,8 @@
+date: 2026-11-29 11:14:28 CST
+os: macOS 27.2.1 arm64
+dash: /bin/dash
+node: v20.20.2
+python: Python 3.15.2
+git: git version 2.56.1
+shellcheck: none
+keepalived: none (not installed on the test host)

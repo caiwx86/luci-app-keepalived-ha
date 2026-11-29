@@ -1,0 +1,23 @@
+{
+	"luci-app-keepalived-ha": {
+		"description": "Grant access to Keepalived HA status and control",
+		"read": {
+			"file": {
+				"exec": {
+					"/usr/libexec/keepalived-ha/status.sh": [ "--json" ],
+					"/usr/libexec/keepalived-ha/logs.sh": [ "300" ]
+				},
+				"read": [ "/var/run/keepalived-ha/*", "/var/etc/keepalived-ha.conf" ]
+			},
+			"uci": [ "keepalived-ha" ]
+		},
+		"write": {
+			"file": {
+				"exec": {
+					"/etc/init.d/keepalived-ha": [ "start", "stop", "restart", "reload" ]
+				}
+			},
+			"uci": [ "keepalived-ha" ]
+		}
+	}
+}

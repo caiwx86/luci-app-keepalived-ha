@@ -1,0 +1,234 @@
+'use strict';
+'require view';
+'require form';
+'require fs';
+'require uci';
+'require ui';
+
+var INITD = '/etc/init.d/keepalived-ha';
+
+function T(zh, en) {
+	var lang = (typeof L !== 'undefined' && L.env && L.env.lang) || navigator.language || 'en';
+	return String(lang).toLowerCase().indexOf('zh') === 0 ? zh : en;
+}
+
+return view.extend({
+	load: function () {
+		return uci.load('keepalived-ha');
+	},
+
+	apply: function (map) {
+		return map.save().then(function () {
+			return fs.exec(INITD, [ 'reload' ]);
+		}).then(function (res) {
+			if (res.code !== 0)
+				throw new Error((res.stderr || '').trim() || T('配置校验失败，服务未重载', 'Validation failed, service not reloaded'));
+			ui.addNotification(null, E('p', {}, T('配置已保存并生效', 'Configuration saved and applied')), 'info');
+		}).catch(function (e) {
+			ui.addNotification(null, E('p', {}, String(e.message || e)), 'danger');
+		});
+	},
+
+	render: function () {
+		var map = new form.Map('keepalived-ha', T('Keepalived 高可用', 'Keepalived HA'),
+			T('修改后点击“保存并应用”，配置会先校验再平滑重载，不会中断 VIP。',
+			  'Save & Apply validates the configuration first and reloads keepalived with SIGHUP, without dropping the VIP.'));
+
+		var s = map.section(form.NamedSection, 'general', 'general', T('基本参数', 'Basics'));
+		s.anonymous = true;
+
+		var o = s.option(form.Flag, 'enabled', T('启用服务', 'Enable service'));
+		o.default = '1';
+		o.rmempty = false;
+
+		o = s.option(form.ListValue, 'role', T('角色', 'Role'));
+		o.value('main', T('主路由（备机持有 VIP 时优先级较低）', 'Main router (lower priority)'));
+		o.value('peer', T('从路由（默认持有 VIP）', 'Peer router (holds the VIP by default)'));
+		o.default = 'main';
+
+		o = s.option(form.Value, 'interface', T('接口', 'Interface'));
+		o.default = 'br-lan';
+		o.rmempty = false;
+
+		o = s.option(form.Value, 'vip', T('虚拟 IP（VIP）', 'Virtual IP'));
+		o.default = '192.168.1.5';
+		o.rmempty = false;
+		o.description = T('必须是第三个地址，不能等于任一节点的真实 IP', 'Must be a third address, never a real router address');
+
+		o = s.option(form.Value, 'vip_prefix', T('VIP 掩码长度', 'VIP prefix length'));
+		o.default = '24';
+		o.datatype = 'range(1,32)';
+
+		o = s.option(form.Value, 'vip6', T('IPv6 VIP（可选）', 'IPv6 VIP (optional)'));
+		o.description = T('填写后会自动生成一个 native_ipv6 实例', 'A native_ipv6 instance is generated when set');
+
+		o = s.option(form.Value, 'vrid', T('VRID', 'VRID'));
+		o.default = '51';
+		o.datatype = 'range(1,255)';
+		o.description = T('两端必须一致', 'Must match on both nodes');
+
+		o = s.option(form.Value, 'priority', T('优先级', 'Priority'));
+		o.default = '50';
+		o.datatype = 'range(1,254)';
+		o.description = T('数值大的一方持有 VIP', 'The higher priority holds the VIP');
+
+		o = s.option(form.Value, 'advert_int', T('通告间隔（秒）', 'Advert interval (s)'));
+		o.default = '1';
+		o.datatype = 'range(1,10)';
+
+		o = s.option(form.ListValue, 'vrrp_version', T('VRRP 版本', 'VRRP version'));
+		o.value('3', 'VRRPv3');
+		o.value('2', 'VRRPv2 (支持 PASS/AH 认证)');
+		o.default = '3';
+		o.description = T('两端必须一致，否则会双主', 'Must match on both nodes or both become MASTER');
+
+		o = s.option(form.ListValue, 'auth_type', T('认证方式', 'Authentication'));
+		o.value('none', T('无', 'none'));
+		o.value('PASS', 'PASS (v2)');
+		o.value('AH', 'AH (v2)');
+		o.default = 'none';
+		o.depends('vrrp_version', '2');
+
+		o = s.option(form.Value, 'auth_pass', T('认证密码', 'Auth password'));
+		o.depends('vrrp_version', '2');
+		o.description = T('最多 8 位字母或数字', 'Up to 8 letters or digits');
+
+		o = s.option(form.Flag, 'preempt', T('允许抢占', 'Preemption'));
+		o.default = '1';
+		o.description = T('关闭后优先级高的一侧不会主动抢回 VIP', 'When off, a higher priority node will not take the VIP back');
+
+		o = s.option(form.Value, 'preempt_delay', T('抢占延迟（秒）', 'Preemption delay (s)'));
+		o.default = '0';
+		o.datatype = 'range(0,3600)';
+		o.description = T('用于吸收重启后的抖动，建议 30-60 秒', 'Absorbs reboot flapping, 30-60s is a good value');
+
+		o = s.option(form.Flag, 'unicast', T('单播模式', 'Unicast mode'));
+		o.default = '0';
+		o.description = T('交换机 IGMP snooping 或 AP 隔离导致组播不通时启用', 'Enable when IGMP snooping or AP isolation blocks multicast');
+
+		o = s.option(form.Value, 'peer_ip', T('对端 IP', 'Peer address'));
+		o.datatype = 'ip4addr';
+		o.description = T('单播模式的通告目标，同时用于可达性显示', 'Unicast target and reachability display');
+
+		o = s.option(form.Value, 'instance_name', T('实例名', 'Instance name'));
+		o.default = 'VI_LAN';
+
+		// ------------------------------------------------------------ health --
+		s = map.section(form.NamedSection, 'general', 'general', T('健康检查', 'Health checks'));
+		s.anonymous = true;
+		s.description = T('检查不通过时降低自身优先级，让对端接管 VIP（这才是真正的高可用）',
+			'When a check fails this node lowers its priority so the peer takes over the VIP.');
+
+		o = s.option(form.Value, 'check_targets', T('检查目标', 'Check targets'));
+		o.default = '';
+		o.description = T('英文逗号分隔：ping:1.1.1.1, tcp:1.1.1.1:53, http:http://x/health, cmd:pgrep -f openclash',
+			'Comma separated: ping:1.1.1.1, tcp:1.1.1.1:53, http:http://x/health, cmd:pgrep -f openclash');
+
+		o = s.option(form.ListValue, 'check_mode', T('判定方式', 'Check mode'));
+		o.value('all', T('全部通过才算健康', 'All must pass'));
+		o.value('any', T('任一通过即健康', 'Any one is enough'));
+		o.default = 'all';
+
+		o = s.option(form.Value, 'check_interval', T('检查间隔（秒）', 'Check interval (s)'));
+		o.default = '3';
+		o.datatype = 'range(1,60)';
+
+		o = s.option(form.Value, 'check_timeout', T('单次超时（秒）', 'Per-check timeout (s)'));
+		o.default = '2';
+		o.datatype = 'range(1,10)';
+
+		o = s.option(form.Value, 'fail_threshold', T('失败次数', 'Fail threshold'));
+		o.default = '3';
+		o.datatype = 'range(1,20)';
+
+		o = s.option(form.Value, 'recover_threshold', T('恢复次数', 'Rise threshold'));
+		o.default = '2';
+		o.datatype = 'range(1,20)';
+
+		o = s.option(form.Value, 'health_weight', T('降权值', 'Priority weight'));
+		o.default = '-60';
+		o.datatype = 'range(-250,0)';
+		o.description = T('必须让“优先级+降权值”低于对端优先级，否则检查失败也不会切换',
+			'Priority + weight must stay below the peer priority, otherwise a failing check cannot trigger failover.');
+
+		// ----------------------------------------------------------- service --
+		s = map.section(form.NamedSection, 'general', 'general', T('服务联动', 'Service control'));
+		s.anonymous = true;
+
+		o = s.option(form.Flag, 'control_service', T('启用服务联动', 'Enable service control'));
+		o.default = '1';
+
+		o = s.option(form.Value, 'control_service_name', T('服务名（/etc/init.d/*）', 'Service name'));
+		o.default = 'openclash';
+		o.description = T('成为 MASTER 时启动，回到 BACKUP 时停止', 'Started on MASTER, stopped on BACKUP');
+
+		o = s.option(form.ListValue, 'control_cmd_master', T('MASTER 动作', 'On MASTER'));
+		o.value('start', 'start');
+		o.value('restart', 'restart');
+		o.value('stop', 'stop');
+		o.default = 'start';
+
+		o = s.option(form.ListValue, 'control_cmd_backup', T('BACKUP 动作', 'On BACKUP'));
+		o.value('stop', 'stop');
+		o.value('start', 'start');
+		o.value('restart', 'restart');
+		o.default = 'stop';
+
+		// ---------------------------------------------------------- notify ----
+		s = map.section(form.NamedSection, 'general', 'general', T('通知', 'Notifications'));
+		s.anonymous = true;
+
+		o = s.option(form.Flag, 'notify_hotplug', T('触发 hotplug 事件', 'Fire hotplug events'));
+		o.default = '1';
+		o.description = T('脚本放在 /etc/hotplug.d/keepalived-ha/', 'Hooks live in /etc/hotplug.d/keepalived-ha/');
+
+		o = s.option(form.Value, 'notify_webhook', T('Webhook 地址', 'Webhook URL'));
+		o.default = '';
+
+		o = s.option(form.Value, 'notify_webhook_data', T('Webhook 负载', 'Webhook payload'));
+		o.default = '{"text":"@HOST@ @INSTANCE@ @STATE@"}';
+		o.description = T('支持 @HOST@ @INSTANCE@ @STATE@ 占位符，例如 Telegram 的 sendMessage',
+			'Supports @HOST@ @INSTANCE@ @STATE@ placeholders, e.g. Telegram sendMessage');
+
+		// ------------------------------------------------------------ advanced -
+		s = map.section(form.NamedSection, 'general', 'general', T('高级', 'Advanced'));
+		s.anonymous = true;
+
+		o = s.option(form.Value, 'watchdog_interval', T('看门狗间隔（秒）', 'Watchdog interval (s)'));
+		o.default = '10';
+		o.datatype = 'range(5,60)';
+
+		o = s.option(form.Flag, 'splitbrain_detect', T('脑裂检测（需要 tcpdump）', 'Split-brain detection (needs tcpdump)'));
+		o.default = '0';
+
+		o = s.option(form.Flag, 'anti_rp_filter', T('接口 rp_filter 设为宽松模式', 'Set interface rp_filter to loose mode'));
+		o.default = '1';
+
+		o = s.option(form.Flag, 'conntrack', T('MASTER 时执行 conntrackd -c（实验）', 'Run conntrackd -c on MASTER (experimental)'));
+		o.default = '0';
+
+		return map.render().then(function (node) {
+			return E('div', {}, [
+				node,
+				E('div', { 'class': 'cbi-page-actions' }, [
+					E('button', {
+						'class': 'cbi-button cbi-button-save',
+						'click': ui.createHandlerFn(this, function () {
+							return map.save().then(function () {
+								ui.addNotification(null, E('p', {}, T('已保存，尚未生效', 'Saved, not applied yet')), 'info');
+							});
+						})
+					}, [ T('保存', 'Save') ]),
+					E('button', {
+						'class': 'cbi-button cbi-button-apply',
+						'click': ui.createHandlerFn(this, function () { return this.apply(map); })
+					}, [ T('保存并应用', 'Save & Apply') ]),
+					E('button', {
+						'class': 'cbi-button cbi-button-reset',
+						'click': ui.createHandlerFn(this, function () { return map.reset(); })
+					}, [ T('重置', 'Reset') ])
+				])
+			]);
+		}.bind(this));
+	}
+});

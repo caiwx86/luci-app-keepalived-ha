@@ -1,78 +1,85 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-keepalived-ha
-PKG_VERSION:=1.0
-PKG_RELEASE:=4
+PKG_VERSION:=2.0.0
+PKG_RELEASE:=1
+PKG_LICENSE:=MIT
+PKG_MAINTAINER:=caiwx86 <caiwenxiu0806@163.com>
 
 include $(INCLUDE_DIR)/package.mk
 
-# 定义包信息
 define Package/$(PKG_NAME)
 	SECTION:=luci
 	CATEGORY:=LuCI
 	SUBMENU:=9. Services
-	TITLE:=Keepalived High Availability
-	DEPENDS:=+keepalived +nftables +ip-full +procps-ng +procps-ng-pkill +tcpdump
+	TITLE:=Keepalived HA - dual router VIP failover
+	DEPENDS:=+keepalived +ip-full +nftables +rpcd +luci-base
 	PKGARCH:=all
 endef
 
-# 包描述
 define Package/$(PKG_NAME)/description
-	Dual-router VIP failover solution with Keepalived.
-	Provides high availability through automatic VIP (Virtual IP) failover
-	between main and peer routers, with health check monitoring.
+	Production oriented Keepalived high availability for OpenWrt/ImmortalWrt.
+	Runs a supervised keepalived instance generated from UCI, with native
+	health tracking, unicast support, IPv6, multi VLAN instances, service
+	hooks, notifications and a LuCI status page.
 endef
 
-# 安装文件（注意：以下每行命令必须以Tab键开头，而非空格）
+define Package/$(PKG_NAME)/conffiles
+/etc/config/keepalived-ha
+endef
+
 define Package/$(PKG_NAME)/install
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./files/etc/config/keepalived-ha $(1)/etc/config/keepalived-ha
 
 	$(INSTALL_DIR) $(1)/etc/init.d
-	$(INSTALL_BIN) ./files/etc/init.d/failover_watchdog $(1)/etc/init.d/failover_watchdog
 	$(INSTALL_BIN) ./files/etc/init.d/keepalived-ha $(1)/etc/init.d/keepalived-ha
 
-	$(INSTALL_DIR) $(1)/etc/keepalived
-	$(INSTALL_BIN) ./files/etc/keepalived/keepalived-ha-debug.sh $(1)/etc/keepalived/
-	$(INSTALL_BIN) ./files/etc/keepalived/vip_manager.sh $(1)/etc/keepalived/
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_BIN) ./files/etc/uci-defaults/90_luci-app-keepalived-ha $(1)/etc/uci-defaults/90_luci-app-keepalived-ha
 
-	$(INSTALL_DIR) $(1)/etc/keepalived/template
-	$(INSTALL_DATA) ./files/etc/keepalived/template/keepalived_main.conf $(1)/etc/keepalived/template/
-	$(INSTALL_DATA) ./files/etc/keepalived/template/keepalived_peer.conf $(1)/etc/keepalived/template/
-	$(INSTALL_BIN) ./files/etc/keepalived/template/failover_watchdog.sh $(1)/etc/keepalived/template/
-	$(INSTALL_BIN) ./files/etc/keepalived/template/vip_up.sh $(1)/etc/keepalived/template/
-	$(INSTALL_BIN) ./files/etc/keepalived/template/vip_down.sh $(1)/etc/keepalived/template/
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/firewall
+	$(INSTALL_BIN) ./files/etc/hotplug.d/firewall/30-keepalived-ha $(1)/etc/hotplug.d/firewall/30-keepalived-ha
 
-	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/controller
-	$(INSTALL_DATA) ./files/usr/lib/lua/luci/controller/keepalived-ha.lua $(1)/usr/lib/lua/luci/controller/
+	$(INSTALL_DIR) $(1)/usr/libexec/keepalived-ha
+	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/lib.sh $(1)/usr/libexec/keepalived-ha/
+	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/genconf.sh $(1)/usr/libexec/keepalived-ha/
+	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/check.sh $(1)/usr/libexec/keepalived-ha/
+	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/notify.sh $(1)/usr/libexec/keepalived-ha/
+	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/status.sh $(1)/usr/libexec/keepalived-ha/
+	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/diagnose.sh $(1)/usr/libexec/keepalived-ha/
+	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/setup.sh $(1)/usr/libexec/keepalived-ha/
+	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/watchdog.sh $(1)/usr/libexec/keepalived-ha/
+	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/logs.sh $(1)/usr/libexec/keepalived-ha/
 
-	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/model/cbi/keepalived-ha
-	$(INSTALL_DATA) ./files/usr/lib/lua/luci/model/cbi/keepalived-ha/basic.lua $(1)/usr/lib/lua/luci/model/cbi/keepalived-ha/
-	$(INSTALL_DATA) ./files/usr/lib/lua/luci/model/cbi/keepalived-ha/main.lua $(1)/usr/lib/lua/luci/model/cbi/keepalived-ha/
-	$(INSTALL_DATA) ./files/usr/lib/lua/luci/model/cbi/keepalived-ha/peer.lua $(1)/usr/lib/lua/luci/model/cbi/keepalived-ha/
+	$(INSTALL_DIR) $(1)/usr/share/luci/menu.d
+	$(INSTALL_DATA) ./files/usr/share/luci/menu.d/luci-app-keepalived-ha.json $(1)/usr/share/luci/menu.d/
 
-	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/view/keepalived-ha
-	$(INSTALL_DATA) ./files/usr/lib/lua/luci/view/keepalived-ha/status_inline.htm $(1)/usr/lib/lua/luci/view/keepalived-ha/
-	$(INSTALL_DATA) ./files/usr/lib/lua/luci/view/keepalived-ha/logs.htm $(1)/usr/lib/lua/luci/view/keepalived-ha/
+	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d
+	$(INSTALL_DATA) ./files/usr/share/rpcd/acl.d/luci-app-keepalived-ha.json $(1)/usr/share/rpcd/acl.d/
+
+	$(INSTALL_DIR) $(1)/www/luci-static/resources/view/keepalived-ha
+	$(INSTALL_DATA) ./files/htdocs/luci-static/resources/view/keepalived-ha/overview.js $(1)/www/luci-static/resources/view/keepalived-ha/
+	$(INSTALL_DATA) ./files/htdocs/luci-static/resources/view/keepalived-ha/settings.js $(1)/www/luci-static/resources/view/keepalived-ha/
+	$(INSTALL_DATA) ./files/htdocs/luci-static/resources/view/keepalived-ha/instances.js $(1)/www/luci-static/resources/view/keepalived-ha/
+	$(INSTALL_DATA) ./files/htdocs/luci-static/resources/view/keepalived-ha/logs.js $(1)/www/luci-static/resources/view/keepalived-ha/
 endef
 
-# 定义安装后脚本（自动启用服务）
 define Package/$(PKG_NAME)/postinst
 #!/bin/sh
-[ -n "$${IPKG_INSTROOT}" ] || {
-	/etc/init.d/keepalived disable
-	echo "Keepalived HA 已取消Keepalived默认开机启动"
-	/etc/init.d/keepalived-ha enable
-	echo "Keepalived HA 服务已自动启用开机启动"
-	/etc/init.d/failover_watchdog enable
-	echo "Failover Watchdog 服务已自动启用开机启动"
-}
+[ -n "$$IPKG_INSTROOT" ] && exit 0
+[ -x /etc/uci-defaults/90_luci-app-keepalived-ha ] && /etc/uci-defaults/90_luci-app-keepalived-ha
 exit 0
 endef
 
-# 纯文件包：没有编译步骤。显式定义空的 Build/Compile，避免 package.mk 的
-# 默认实现在空的 PKG_BUILD_DIR 里执行 make，报
-# "No targets specified and no makefile found"。
+define Package/$(PKG_NAME)/prerm
+#!/bin/sh
+[ -n "$$IPKG_INSTROOT" ] && exit 0
+/etc/init.d/keepalived-ha stop 2>/dev/null
+exit 0
+endef
+
+# Pure file package: no compilation step.
 define Build/Compile
 endef
 

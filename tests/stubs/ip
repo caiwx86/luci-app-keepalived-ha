@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+# iproute2 stub. IP_ADDRS="br-lan 4 192.168.1.1/24;eth0 4 10.0.0.2/24"
+import os, sys
+
+family = "4"
+dev = ""
+args = sys.argv[1:]
+i = 0
+while i < len(args):
+    a = args[i]
+    if a in ("-4", "-6"):
+        family = a[1:]
+    elif a == "dev" and i + 1 < len(args):
+        dev = args[i + 1]
+        i += 1
+    i += 1
+
+addrs = []
+for item in os.environ.get("IP_ADDRS", "").split(";"):
+    item = item.strip()
+    if not item:
+        continue
+    iface, fam, addr = (item.split() + ["", "", ""])[:3]
+    if iface == dev and fam == family:
+        addrs.append(addr)
+
+if "link" in sys.argv:
+    if addrs or (dev and dev in os.environ.get("IP_LINKS", "")):
+        print("2: %s: <BROADCAST,MULTICAST,UP,LOWER_UP>" % dev)
+        sys.exit(0)
+    sys.exit(1)
+
+if "addr" in sys.argv or "address" in sys.argv:
+    if not addrs:
+        sys.exit(1)
+    for idx, a in enumerate(addrs):
+        if family == "4":
+            print("2: %s    inet %s brd 192.168.1.255 scope global %s" % (dev, a, dev))
+        else:
+            print("2: %s    inet6 %s scope global" % (dev, a))
+    sys.exit(0)
+
+sys.exit(0)

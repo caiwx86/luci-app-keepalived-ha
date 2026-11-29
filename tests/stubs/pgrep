@@ -1,0 +1,4 @@
+#!/bin/sh
+[ "$PGREP_OK" = "0" ] && exit 1
+printf '4242\n'
+exit 0

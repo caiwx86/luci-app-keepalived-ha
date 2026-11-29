@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# fw4 reload wipes runtime rules; re-assert the VRRP permit.
+[ "$ACTION" = "reload" ] || exit 0
+command -v nft >/dev/null 2>&1 || exit 0
+nft list ruleset 2>/dev/null | grep -q 'ip protocol 112' && exit 0
+nft insert rule inet fw4 input ip protocol 112 accept 2>/dev/null
+exit 0

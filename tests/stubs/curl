@@ -1,0 +1,3 @@
+#!/bin/sh
+[ -n "$CURL_LOG" ] && printf '%s\n' "$*" >> "$CURL_LOG"
+exit 0

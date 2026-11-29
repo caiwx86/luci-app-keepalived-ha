@@ -1,0 +1,2 @@
+#!/bin/sh
+printf 'Jan  1 00:00:00 router keepalived-ha[1]: test line\n'

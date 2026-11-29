@@ -1,0 +1,4 @@
+#!/bin/sh
+[ -n "$NFT_LOG" ] && printf '%s\n' "$*" >> "$NFT_LOG"
+[ -n "$NFT_OUTPUT" ] && printf '%s\n' "$NFT_OUTPUT"
+exit 0

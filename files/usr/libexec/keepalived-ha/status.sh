@@ -74,13 +74,18 @@ fi
 GENCONF_MTIME=$(stat -c %Y "$KA_GEN_CONF" 2>/dev/null || stat -f %m "$KA_GEN_CONF" 2>/dev/null || echo 0)
 GENCONF_MTIME=$(num_or_zero "$GENCONF_MTIME")
 
+# First static IPv4 address of the HA interface, e.g. 10.0.10.2/24. Keepalived
+# owned addresses (proto keepalived) are skipped, they are the VIP itself.
+_IFACE=$(ka_cfg general interface br-lan)
+SUBNET=$(ip -4 -o addr show dev "$_IFACE" 2>/dev/null | grep -v 'proto keepalived' | awk '{print $4}' | head -n 1)
+
 printf '{'
 printf '"version":%s,' "$(js "$KA_VERSION")"
 printf '"ts":%s,' "$(ka_now)"
 printf '"service":{"running":%s,"genconf":%s,"genconf_mtime":%s},' "$RUNNING" "$(js "$KA_GEN_CONF")" "$GENCONF_MTIME"
-printf '"config":{"role":%s,"unicast":%s,"peer_ip":%s,"vip":%s,"interface":%s},' \
+printf '"config":{"role":%s,"unicast":%s,"peer_ip":%s,"vip":%s,"interface":%s,"subnet":%s},' \
 	"$(js "$ROLE")" "$UNICAST_JSON" "$(js "$PEER_IP")" \
-	"$(js "$(ka_cfg general vip "")")" "$(js "$(ka_cfg general interface br-lan)")"
+	"$(js "$(ka_cfg general vip "")")" "$(js "$_IFACE")" "$(js "$SUBNET")"
 printf '"peer":{"ip":%s,"alive":%s,"age":%s},' "$(js "$PEER_IP")" "$PEER_ALIVE" "$PEER_AGE"
 printf '"checks":{"ok":%s,"ts":%s,"detail":%s},' "$CHK_OK" "$CHK_TS" "$(js "$CHK_DETAIL")"
 printf '"firewall":{"vrrp":%s},' "$FW"

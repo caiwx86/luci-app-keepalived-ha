@@ -114,6 +114,13 @@ ka_iface_ips() {
 	ip "-$2" -o addr show dev "$1" 2>/dev/null | awk '{print $4}' | cut -d/ -f1
 }
 
+# ka_iface_static_ips <iface> <4|6> -- like ka_iface_ips but skips the
+# addresses that keepalived itself owns (they carry "proto keepalived"),
+# otherwise a reload would mistake its own VIP for a static address.
+ka_iface_static_ips() {
+	ip "-$2" -o addr show dev "$1" 2>/dev/null | grep -v 'proto keepalived' | awk '{print $4}' | cut -d/ -f1
+}
+
 # ka_vip_bound <vip> <iface> -- exact CIDR match, never substring
 ka_vip_bound() {
 	case "$1" in

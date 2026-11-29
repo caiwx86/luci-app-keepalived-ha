@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-keepalived-ha
 PKG_VERSION:=2.0.0
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 PKG_LICENSE:=MIT
 PKG_MAINTAINER:=caiwx86 <caiwenxiu0806@163.com>
 
@@ -46,6 +46,9 @@ define Package/$(PKG_NAME)/install
 	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/genconf.sh $(1)/usr/libexec/keepalived-ha/
 	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/check.sh $(1)/usr/libexec/keepalived-ha/
 	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/notify.sh $(1)/usr/libexec/keepalived-ha/
+	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/notify-master.sh $(1)/usr/libexec/keepalived-ha/
+	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/notify-backup.sh $(1)/usr/libexec/keepalived-ha/
+	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/notify-fault.sh $(1)/usr/libexec/keepalived-ha/
 	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/status.sh $(1)/usr/libexec/keepalived-ha/
 	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/diagnose.sh $(1)/usr/libexec/keepalived-ha/
 	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/setup.sh $(1)/usr/libexec/keepalived-ha/

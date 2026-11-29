@@ -146,13 +146,29 @@ if command -v ip >/dev/null 2>&1; then
 	if ! ip link show dev "$IFACE" >/dev/null 2>&1; then
 		iface_err "interface '$IFACE' does not exist"
 	else
-		for a in $(ka_iface_ips "$IFACE" 4); do
-			[ "$a" = "$VIP" ] && err "VIP $VIP is already an address of $IFACE; the VIP must be a third address"
+		for a in $(ka_iface_static_ips "$IFACE" 4); do
+			[ "$a" = "$VIP" ] && err "VIP $VIP is a static address of $IFACE; the VIP must be a third address"
 		done
 		if [ -n "$VIP6" ]; then
-			for a in $(ka_iface_ips "$IFACE" 6); do
-				[ "$a" = "$VIP6" ] && err "IPv6 VIP $VIP6 is already an address of $IFACE"
+			for a in $(ka_iface_static_ips "$IFACE" 6); do
+				[ "$a" = "$VIP6" ] && err "IPv6 VIP $VIP6 is a static address of $IFACE"
 			done
+		fi
+
+		# Catch the most common setup mistake: a VIP that belongs to another
+		# subnet than the interface carrying it (clients could never use it).
+		_static4=$(ip -4 -o addr show dev "$IFACE" 2>/dev/null | grep -v 'proto keepalived' | awk '{print $4}' | head -n 1)
+		if [ -n "$_static4" ] && [ -n "$VIP" ]; then
+			_spfx=$(printf '%s' "$_static4" | cut -d/ -f2)
+			case "$_spfx" in
+				8|16|24)
+					_sip=$(printf '%s' "$_static4" | cut -d/ -f1)
+					_n=$((_spfx / 8))
+					_a=$(printf '%s' "$_sip" | awk -v n="$_n" -F. '{ printf "%s", $1; for (i = 2; i <= n; i++) printf ".%s", $i }')
+					_b=$(printf '%s' "$VIP" | awk -v n="$_n" -F. '{ printf "%s", $1; for (i = 2; i <= n; i++) printf ".%s", $i }')
+					[ "$_a" != "$_b" ] && warn "VIP $VIP is outside the $IFACE subnet ($_static4); LAN clients cannot reach it"
+					;;
+			esac
 		fi
 	fi
 fi
@@ -227,9 +243,9 @@ emit_instance() {
 	[ -n "$_sidecar_vip" ] || _sidecar_vip="$_vip6"
 	printf '%s|%s|%s|%s|%s|%s\n' "$_inst" "$_if" "$_sidecar_vip" "$_vrid" "$_prio" "$_prefix" >> "$TMP_IDX"
 
-	printf '\tnotify_master "%s/notify.sh"\n' "$KA_SCRIPTS"
-	printf '\tnotify_backup "%s/notify.sh"\n' "$KA_SCRIPTS"
-	printf '\tnotify_fault "%s/notify.sh"\n' "$KA_SCRIPTS"
+	printf '\tnotify_master "%s/notify-master.sh"\n' "$KA_SCRIPTS"
+	printf '\tnotify_backup "%s/notify-backup.sh"\n' "$KA_SCRIPTS"
+	printf '\tnotify_fault "%s/notify-fault.sh"\n' "$KA_SCRIPTS"
 	printf '}\n'
 }
 

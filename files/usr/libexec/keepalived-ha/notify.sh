@@ -6,24 +6,41 @@
 [ -n "$KA_LIBEXEC" ] || KA_LIBEXEC="/usr/libexec/keepalived-ha"
 . "$KA_LIBEXEC/lib.sh"
 
-TYPE="$1"
-NAME="$2"
-shift 2 2>/dev/null
+# The notify-master/backup/fault.sh wrappers pass the state explicitly,
+# because some keepalived builds invoke notify scripts without arguments.
+STATE=""
+case "$1" in
+	MASTER|BACKUP|FAULT|STOP) STATE="$1"; shift ;;
+esac
+
+TYPE=""
+[ $# -ge 1 ] && TYPE="$1"
+NAME=""
+[ $# -ge 2 ] && NAME="$2"
+if [ $# -ge 2 ]; then
+	shift 2
+else
+	shift $#
+fi
 ARGS="$*"
 
-# keepalived may pass several states; the last one wins.
-STATE=""
-for a in $ARGS; do
-	case "$a" in
-		MASTER|BACKUP|FAULT|STOP) STATE="$a" ;;
-	esac
-done
+# Otherwise keepalived may pass several states; the last one wins.
+if [ -z "$STATE" ]; then
+	for a in $ARGS; do
+		case "$a" in
+			MASTER|BACKUP|FAULT|STOP) STATE="$a" ;;
+		esac
+	done
+fi
 if [ -z "$STATE" ]; then
 	case "$TYPE" in
 		MASTER|BACKUP|FAULT|STOP) STATE="$TYPE" ;;
 	esac
 fi
-[ -n "$STATE" ] || STATE="UNKNOWN"
+if [ -z "$STATE" ]; then
+	ka_log warn "notify called without a state (type '$TYPE' name '$NAME')"
+	exit 0
+fi
 [ -n "$NAME" ] || NAME=$(ka_cfg general instance_name VI_LAN)
 
 HOST=$(cat /proc/sys/kernel/hostname 2>/dev/null || uname -n 2>/dev/null || echo router)

@@ -195,7 +195,9 @@ return view.extend({
 
 		o = s.taboption('health', form.Value, 'check_interval', T('检查间隔（秒）', 'Check interval (s)'));
 		o.default = '3';
-		o.datatype = 'range(1,60)';
+		o.datatype = 'range(2,60)';
+		o.description = T('推荐 3 秒；间隔越小切换越快，也越容易误判',
+			'3s is recommended; shorter detects faster but flaps more easily');
 
 		o = s.taboption('health', form.Value, 'check_timeout', T('单次超时（秒）', 'Per-check timeout (s)'));
 		o.default = '2';

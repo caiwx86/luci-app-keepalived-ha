@@ -108,7 +108,7 @@ need_int "advert_int" "$ADVERT" 1 10
 need_int "vrrp_version" "$VERSION" 2 3
 need_int "priority" "$PRIO" 1 254
 need_int "preempt_delay" "$PREEMPT_DELAY" 0 3600
-need_int "check_interval" "$CHECK_INTERVAL" 1 60
+need_int "check_interval" "$CHECK_INTERVAL" 2 60
 need_int "fail_threshold" "$FALL" 1 20
 need_int "recover_threshold" "$RISE" 1 20
 

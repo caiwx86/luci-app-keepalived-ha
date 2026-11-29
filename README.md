@@ -338,6 +338,32 @@ git checkout v2.0.0-tests -- tests                   # 需要时恢复
 - 超时预算：所有目标**并行**探测，单个探测受 check_timeout 限制，实际被限制在“检查间隔 - 1”秒内；keepalived 的脚本超时由 genconf 设为 check_timeout + 1，避免丢一个包就被判脚本超时
 - 检查结果写入 /var/run/keepalived-ha/checks，概览页展示
 
+### 14.2.1 时间参数默认值与建议
+
+| 参数 | 默认 | 建议范围 | 说明 |
+|---|---|---|---|
+| `advert_int` | 1 | 1-2 | VRRP 通告间隔，两端一致 |
+| `check_interval` | 3 | 2-5 | 探测周期；越小切换越快，也越容易误判 |
+| `check_timeout` | 2 | 1-3，且不超过间隔-1 | 单目标探测超时；代码会强制压到 interval-1 |
+| keepalived 脚本 timeout | 3 | 自动 | 由 genconf 生成为 check_timeout+1，封顶 interval |
+| `fail_threshold` | 3 | 2-5 | 连续失败次数，达到后降权 |
+| `recover_threshold` | 2 | 1-3 | 连续成功次数，达到后恢复 |
+| `preempt_delay` | 30 | 15-60 | 抢回 VIP 前的等待，吸收重启抖动 |
+| `watchdog_interval` | 10 | 5-30 | 对端可达性探测周期 |
+| `notify_webhook_timeout` | 5 | 3-10 | Webhook 发送超时 |
+
+检测时间估算：(fail_threshold - 1) × check_interval + check_timeout，默认约 **8 秒**（再加 VRRP 切换约 3 秒）。
+恢复时间估算：(recover_threshold - 1) × check_interval，默认约 **3 秒**。
+
+不同场景的建议：
+
+| 场景 | interval | timeout | fall | 检测时间 |
+|---|---|---|---|---|
+| 默认（LAN/WAN 双机主备） | 3 | 2 | 3 | 约 8 秒 |
+| 追求快速切换 | 2 | 1 | 2 | 约 3-4 秒（更易误判） |
+| 探测 HTTP / 慢目标 | 5 | 3 | 3 | 约 13 秒 |
+| 稳定性优先 | 5 | 3 | 4 | 约 18 秒 |
+
 ### 14.3 服务联动
 
 - 打开“启用服务联动”，填写 /etc/init.d/ 下的服务名（如 openclash）

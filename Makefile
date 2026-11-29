@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-keepalived-ha
 PKG_VERSION:=2.0.0
-PKG_RELEASE:=15
+PKG_RELEASE:=16
 PKG_LICENSE:=MIT
 PKG_MAINTAINER:=caiwx86 <caiwenxiu0806@163.com>
 

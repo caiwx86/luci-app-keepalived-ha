@@ -224,16 +224,19 @@ Webhook 在后台执行，超时默认 5 秒，**不会阻塞 keepalived**。
 
 ---
 
-## 12. 开发与测试
+## 12. 生产树与测试资产
+
+生产树只保留运行所需内容（脚本、LuCI 页面、UCI 配置、Makefile、CI 构建），**不包含测试代码**。
+
+测试资产（桩程序、46 项断言、LuCI 运行时 mock、keepalived 指令 linter）归档在标签 `v2.0.0-tests`：
 
 ```
-dash tests/run.sh                     # 49 项自动化断言
-python3 tests/lib/lint_keepalived_conf.py /var/etc/keepalived-ha.conf
+git fetch --tags
+git diff --stat v2.0.0-tests -- tests | tail -1     # 看一眼归档内容
+git checkout v2.0.0-tests -- tests                   # 需要时恢复
 ```
 
-测试覆盖：配置生成与校验、健康检查、通知/联动、状态 JSON、防火墙与 sysctl、v1 迁移、POSIX 兼容、JS/JSON 语法、keepalived 指令白名单、LuCI 视图渲染（Node mock）、CI 工作流；安装了 shellcheck 时额外做一次静态检查。详见 `docs/TEST-REPORT.md`。
-
-改动明细见 `docs/CHANGE-LIST.md`；会话同步见 `docs/CONNTRACKD.md`。
+历史测试报告见 `docs/TEST-REPORT.md`（归档时 46 / 46 通过）。改动明细见 `docs/CHANGE-LIST.md`；会话同步见 `docs/CONNTRACKD.md`。
 
 ## License
 

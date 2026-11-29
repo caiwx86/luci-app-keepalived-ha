@@ -1,4 +1,0 @@
-#!/bin/sh
-[ -n "$PING_LOG" ] && printf '%s\n' "$*" >> "$PING_LOG"
-[ "$PING_FAIL" = "1" ] && exit 1
-exit 0

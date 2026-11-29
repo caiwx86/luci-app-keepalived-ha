@@ -1,4 +1,0 @@
-#!/bin/sh
-[ -n "$KEEPALIVED_LOG" ] && printf '%s\n' "$*" >> "$KEEPALIVED_LOG"
-[ -n "$KEEPALIVED_STATUS" ] || KEEPALIVED_STATUS=0
-exit "$KEEPALIVED_STATUS"

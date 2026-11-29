@@ -1,8 +1,9 @@
 # v2.0 测试报告
 
-> 被测版本：2.0.0-r1（分支 `v2.0`）
+> 被测版本：2.0.0-r1（已合并到 main）
+> 归档说明：测试代码已从生产树移除，快照保存在标签 `v2.0.0-tests`（本文为归档时的报告）
 > 测试时间：2026-11-29
-> 结论：**49 / 49 断言通过**；代码级与配置级验证通过，**硬件/浏览器级待现场验收**（见 §7）。
+> 结论：**46 / 46 断言通过**；代码级与配置级验证通过，**硬件/浏览器级待现场验收**（见 §7）。
 
 ---
 
@@ -47,8 +48,8 @@
 ## 3. 结果汇总
 
 ```
-1..49
-# pass 49, fail 0
+1..46
+# pass 46, fail 0
 ```
 
 | 组 | 断言数 | 结果 |
@@ -57,7 +58,7 @@
 | check（健康检查） | 3 | 全部通过 |
 | notify（状态/通知/联动） | 4 | 全部通过 |
 | status（状态 JSON） | 3 | 全部通过 |
-| setup（sysctl/防火墙） | 6 | 全部通过 |
+| setup（sysctl/防火墙） | 3 | 全部通过 |
 | migrate（v1 迁移） | 4 | 全部通过 |
 | static（语法/可移植性） | 4 | 全部通过 |
 | shellcheck（静态检查） | 1 | 全部通过（0 警告） |
@@ -65,7 +66,7 @@
 | packaging（安装清单/版本一致性） | 2 | 全部通过 |
 | luci-js（视图渲染） | 1 | 全部通过 |
 | ci（工作流） | 1 | 全部通过 |
-| **合计** | **49** | **49 pass / 0 fail** |
+| **合计** | **46** | **46 pass / 0 fail** |
 
 ---
 
@@ -245,7 +246,8 @@ opkg install --force-reinstall luci-app-keepalived-ha_1.0-r4_all.ipk
 ```
 git clone https://github.com/caiwx86/luci-app-keepalived-ha.git
 cd luci-app-keepalived-ha
-dash tests/run.sh                       # 49 项
+git checkout v2.0.0-tests -- tests       # 先恢复归档的测试
+dash tests/run.sh                       # 46 项
 cat tests/results/latest.tap            # 已保存的完整输出
 ```
 

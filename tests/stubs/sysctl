@@ -1,3 +1,0 @@
-#!/bin/sh
-[ -n "$SYSCTL_LOG" ] && printf '%s\n' "$*" >> "$SYSCTL_LOG"
-exit 0

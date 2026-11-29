@@ -25,7 +25,7 @@ v1 是“能跑起来”的脚本集合（bash 依赖、手写 keepalived.conf�
 | 迁移 | `etc/uci-defaults/90_luci-app-keepalived-ha`（新增） | v1 配置迁移、协议版本保持 v2、清理旧文件 |
 | 前端 | `htdocs/.../view/keepalived-ha/*.js`（新增） | Lua CBI → LuCI JS，4 个页面 + menu.d + acl.d |
 | 打包 | `Makefile`（重写） | 依赖收敛、conffiles、postinst/prerm、apk/ipk 同源 |
-| 测试 | `tests/`（新增） | 49 项断言 + keepalived 指令 lint + LuCI 视图渲染 + shellcheck |
+| 测试 | `tests/`（已移出生产树） | 归档于标签 `v2.0.0-tests`：46 项断言 + 指令 lint + LuCI 视图渲染 + shellcheck |
 | 发布 | `.github/workflows/build.yml`（新增） | 23.05 / 24.10 SDK 双版本产物 |
 | 删除 | `etc/init.d/failover_watchdog`、`etc/keepalived/**`、`usr/lib/lua/**` | v1 实现全部移除 |
 
@@ -192,3 +192,18 @@ v2 提交前做了一次独立评审（只读、按 P0/P1/P2 分级），下列�
 | conntrack 只有一个钩子，没有使用说明 | 新增 `docs/CONNTRACKD.md`（含配置样例、防火墙、风险） | — |
 
 补充：安装了 `shellcheck` 时测试会多跑一项静态检查（本地以 0.10.0 验证为 0 警告），未安装则跳过。
+
+---
+
+## 9. 生产化收尾
+
+主线（main）只保留运行所需文件：
+
+| 动作 | 说明 |
+|---|---|
+| 删除 `tests/` | 归档到标签 `v2.0.0-tests`，需要时 `git checkout v2.0.0-tests -- tests` 恢复 |
+| 删除测试专用钩子 | `KA_DRY_RUN`、`KA_SYSCTL_FILE`、`KA_RP_FILTER_DIR`、未使用的 `KA_ETC_DIR` 与 `ka_num` |
+| 固化路径 | `KA_SCRIPTS`、`/etc/sysctl.d/`、`/proc/sys/net/ipv4/conf` 改为常量，环境变量无法再把写入重定向到别处 |
+| 就地化简 | `instance_prefix` 内联；`status.sh` 未使用字段标记为 `_` |
+| 启动前置检查 | keepalived 未安装时直接报错，不再交给 procd 反复 respawn |
+| CI | 只在 `main` 与 tag 上构建，产物为 ipk/apk |

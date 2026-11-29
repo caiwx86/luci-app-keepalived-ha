@@ -1,3 +1,0 @@
-#!/bin/sh
-[ -n "$HOTPLUG_LOG" ] && printf '%s %s %s\n' "$ACTION" "$INSTANCE" "$*" >> "$HOTPLUG_LOG"
-exit 0

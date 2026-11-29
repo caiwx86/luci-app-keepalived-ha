@@ -1,3 +1,0 @@
-#!/bin/sh
-[ -n "$LOGGER_LOG" ] && printf '%s\n' "$*" >> "$LOGGER_LOG"
-exit 0

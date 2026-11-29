@@ -32,10 +32,14 @@ function badge(text, kind) {
 }
 
 function row(label, value) {
-	return E('div', { 'style': 'margin:.3em 0' }, [
-		E('strong', {}, [ label + ': ' ]),
-		value
-	]);
+	// E() only flattens one level: a nested array would be stringified into
+	// "[object HTMLSpanElement]", so append the elements one by one.
+	var kids = [ E('strong', {}, [ label + ': ' ]) ];
+	if (Array.isArray(value))
+		kids = kids.concat(value);
+	else
+		kids.push(value);
+	return E('div', { 'style': 'margin:.3em 0' }, kids);
 }
 
 return view.extend({

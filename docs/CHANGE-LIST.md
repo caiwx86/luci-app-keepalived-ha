@@ -208,3 +208,4 @@ v2 提交前做了一次独立评审（只读、按 P0/P1/P2 分级），下列�
 | 就地化简 | `instance_prefix` 内联；`status.sh` 未使用字段标记为 `_` |
 | 启动前置检查 | keepalived 未安装时直接报错，不再交给 procd 反复 respawn |
 | CI | 只在 `main` 与 tag 上构建，产物为 ipk/apk |
+| 修复 rpcd ACL | `file` 作用域必须写成 `"<路径>": ["exec"]`；原来的 `"exec": {路径: [...]}` 会被 rpcd 当作未知对象忽略，界面报“没有权限” |

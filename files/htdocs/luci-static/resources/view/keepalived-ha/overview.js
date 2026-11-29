@@ -78,10 +78,17 @@ return view.extend({
 	},
 
 	renderStatus: function (st) {
-		if (st.error)
+		if (st.error) {
+			var hint = /permission|denied|权限/i.test(st.error)
+				? E('p', { 'style': 'color:#616161' }, [ T(
+					'提示：这是 rpcd 拒绝执行状态脚本。请确认已安装最新版本，并执行 /etc/init.d/rpcd restart 后刷新页面。',
+					'Hint: rpcd denied the status script. Make sure the latest package is installed, then run /etc/init.d/rpcd restart and reload this page.') ])
+				: '';
 			return E('div', { 'class': 'cbi-section' }, [
-				E('p', {}, T('无法读取状态：', 'Cannot read status: ') + st.error)
+				E('p', {}, T('无法读取状态：', 'Cannot read status: ') + st.error),
+				hint
 			]);
+		}
 
 		var svc = st.service || {};
 		var cfg = st.config || {};

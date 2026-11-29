@@ -45,6 +45,35 @@ jobs:
           set -e
           for f in $(git ls-files '*.json'); do python3 -m json.tool "$f" > /dev/null; done
 
+      - name: rpcd ACL shape
+        run: |
+          python3 - <<'PY'
+          import glob, json, sys
+
+          FUNCS = {"read", "write", "exec", "list"}
+          errors = []
+          for path in glob.glob("files/usr/share/rpcd/acl.d/*.json"):
+              data = json.load(open(path, encoding="utf-8"))
+              for group, spec in data.items():
+                  for perm in ("read", "write"):
+                      for scope, value in spec.get(perm, {}).items():
+                          if scope == "uci":
+                              if not isinstance(value, list):
+                                  errors.append("%s: uci must be a list" % path)
+                          elif scope == "file":
+                              # rpcd accepts a list (array notation) or a
+                              # table of path -> [functions].
+                              if isinstance(value, dict):
+                                  for obj, names in value.items():
+                                      if not isinstance(names, list) or not all(n in FUNCS for n in names):
+                                          errors.append("%s: file %r -> %r" % (path, obj, names))
+                              elif not isinstance(value, list):
+                                  errors.append("%s: file must be a list or table" % path)
+          for e in errors:
+              print(e)
+          sys.exit(1 if errors else 0)
+          PY
+
       - name: LuCI views syntax
         run: |
           set -e

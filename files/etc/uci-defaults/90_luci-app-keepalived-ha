@@ -52,6 +52,11 @@ if [ "$LEGACY" = "1" ]; then
 		# v1 polled the peer; the native VRRP state machine replaces that.
 		uci -q set "$CFG.general.check_targets="
 
+		# keep IPv6 enabled for configurations that already carry a vip6
+		if [ -n "$(uci -q get "$CFG.general.vip6")" ]; then
+			uci -q set "$CFG.general.ipv6=1"
+		fi
+
 		# The old hand written configuration is kept as a backup for reference.
 		if [ -f /etc/keepalived/keepalived.conf ]; then
 			mv /etc/keepalived/keepalived.conf /etc/keepalived/keepalived.conf.v1.bak 2>/dev/null
@@ -66,7 +71,7 @@ for kv in \
 		check_targets= check_mode=all check_interval=3 check_timeout=2 \
 		fail_threshold=3 recover_threshold=2 health_weight=-60 \
 		control_service=1 control_service_name=openclash \
-		control_cmd_master=start control_cmd_backup=stop \
+		ipv6=0 control_cmd_master=start control_cmd_backup=stop \
 		notify_hotplug=1 notify_webhook= notify_webhook_timeout=5 \
 		watchdog_interval=10 splitbrain_detect=0 anti_rp_filter=1 conntrack=0
 	do

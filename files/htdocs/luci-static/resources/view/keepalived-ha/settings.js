@@ -92,13 +92,18 @@ return view.extend({
 		o.default = '24';
 		o.datatype = 'range(1,32)';
 
-		o = s.taboption('basic', form.Value, 'vip6', T('IPv6 VIP（可选）', 'IPv6 VIP (optional)'));
-		o.description = T('填写后会自动生成一个 native_ipv6 实例', 'A native_ipv6 instance is generated when set');
+		o = s.taboption('basic', form.Flag, 'ipv6', T('启用 IPv6 VIP', 'Enable IPv6 VIP'));
+		o.default = '0';
+		o.description = T('启用后才显示 IPv6 参数，并生成 native_ipv6 实例', 'Shows the IPv6 fields and generates a native_ipv6 instance');
+
+		o = s.taboption('basic', form.Value, 'vip6', T('IPv6 虚拟 IP', 'IPv6 virtual IP'));
+		o.depends('ipv6', '1');
+		o.description = T('例如 fd00::5，会生成一个独立的 native_ipv6 实例', 'e.g. fd00::5; a separate native_ipv6 instance is generated');
 
 		o = s.taboption('basic', form.Value, 'vip6_prefix', T('IPv6 掩码长度', 'IPv6 prefix length'));
 		o.default = '64';
 		o.datatype = 'range(1,128)';
-		o.description = T('仅在有 IPv6 VIP 时生效', 'Only used when an IPv6 VIP is set');
+		o.depends('ipv6', '1');
 
 		o = s.taboption('basic', form.Value, 'vrid', T('VRID', 'VRID'));
 		o.default = '51';
@@ -144,9 +149,14 @@ return view.extend({
 		o.default = '0';
 		o.description = T('交换机 IGMP snooping 或 AP 隔离导致组播不通时启用', 'Enable when IGMP snooping or AP isolation blocks multicast');
 
-		o = s.taboption('basic', form.Value, 'peer_ip', T('对端 IP', 'Peer address'));
+		o = s.taboption('basic', form.Value, 'peer_ip', T('对端 IPv4 地址', 'Peer IPv4 address'));
 		o.datatype = 'ip4addr';
-		o.description = T('单播模式的通告目标，同时用于可达性显示', 'Unicast target and reachability display');
+		o.description = T('单播模式的通告目标，同时用于对端可达性显示', 'Unicast target and peer reachability display');
+
+		o = s.taboption('basic', form.Value, 'peer_ip6', T('对端 IPv6 地址', 'Peer IPv6 address'));
+		o.datatype = 'ip6addr';
+		o.depends({ unicast: '1', ipv6: '1' });
+		o.description = T('仅单播 + IPv6 时使用', 'Only used in unicast + IPv6 mode');
 
 		o = s.taboption('basic', form.Value, 'instance_name', T('实例名', 'Instance name'));
 		o.default = 'VI_LAN';
@@ -190,15 +200,18 @@ return view.extend({
 
 		o = s.taboption('service', form.Value, 'control_service_name', T('服务名（/etc/init.d/*）', 'Service name'));
 		o.default = 'openclash';
+		o.depends('control_service', '1');
 		o.description = T('成为 MASTER 时启动，回到 BACKUP 时停止', 'Started on MASTER, stopped on BACKUP');
 
 		o = s.taboption('service', form.ListValue, 'control_cmd_master', T('MASTER 动作', 'On MASTER'));
+		o.depends('control_service', '1');
 		o.value('start', 'start');
 		o.value('restart', 'restart');
 		o.value('stop', 'stop');
 		o.default = 'start';
 
 		o = s.taboption('service', form.ListValue, 'control_cmd_backup', T('BACKUP 动作', 'On BACKUP'));
+		o.depends('control_service', '1');
 		o.value('stop', 'stop');
 		o.value('start', 'start');
 		o.value('restart', 'restart');

@@ -50,6 +50,16 @@ VIP=$(ka_cfg general vip "")
 VIP_PREFIX=$(ka_cfg general vip_prefix 24)
 VIP6=$(ka_cfg general vip6 "")
 VIP6_PREFIX=$(ka_cfg general vip6_prefix 64)
+# The UI hides the IPv6 fields behind a switch; keep accepting old configs
+# that only carry a vip6 value.
+IPV6_ENABLED=$(ka_cfg general ipv6 "")
+if [ -z "$IPV6_ENABLED" ]; then
+	if [ -n "$VIP6" ]; then IPV6_ENABLED=1; else IPV6_ENABLED=0; fi
+fi
+if ! ka_bool "$IPV6_ENABLED"; then
+	[ -n "$VIP6" ] && ka_log warn "ipv6 is disabled, ignoring vip6=$VIP6"
+	VIP6=""
+fi
 VRID=$(ka_cfg general vrid 51)
 ADVERT=$(ka_cfg general advert_int 1)
 VERSION=$(ka_cfg general vrrp_version 3)

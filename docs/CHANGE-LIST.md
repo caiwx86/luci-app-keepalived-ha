@@ -212,4 +212,5 @@ v2 提交前做了一次独立评审（只读、按 P0/P1/P2 分级），下列�
 | VIP 误判 | keepalived 自己绑定的 VIP 带 `proto keepalived`，reload 时被当成静态地址而拒绝配置（真机复现） | 只看静态地址；新增接口子网与 VIP 越界告警 |
 | notify 无参数 | 部分 keepalived 构建调用 notify 脚本时不传参数，状态文件永远写不出来 | 改为按状态生成的三个入口脚本，显式传入 MASTER/BACKUP/FAULT |
 | 状态页信息 | `status.sh` 增加 `config.subnet`，概览页在 VIP 越界时显示红色提示 |
+| 功能开关联动 | 设置页新增 `ipv6` 总开关：关闭时隐藏并忽略 IPv6 字段；`control_service` 关闭时隐藏服务名/动作；对端 IPv6 仅单播 + IPv6 时显示 |
 | 真机验证 | LibWrt 25.12 / aarch64 / keepalived 2.3.3：reload 成功、SIGHUP 保 VIP、状态 MASTER/BACKUP 正确、VIP 越界告警生效 |

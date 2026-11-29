@@ -109,6 +109,7 @@ VIP 必须是 **第三个地址**，不能等于任何一台设备的真实 IP�
 | `interface` | br-lan | 承载 VIP 的接口 |
 | `vip` / `vip_prefix` | 192.168.1.5 / 24 | 虚拟 IPv4 与掩码长度 |
 | `vip6` | - | 虚拟 IPv6，会额外生成 `native_ipv6` 实例 |
+| ~B~ipv6~B~ | 0 | IPv6 VIP 总开关；关闭时忽略 ~B~vip6~B~（界面中也会隐藏 IPv6 字段） |
 | `vrid` | 51 | 1-255，两端必须一致 |
 | `priority` | 50 / 100 | 数值大的一方持有 VIP |
 | `advert_int` | 1 | 通告间隔（秒），两端一致 |

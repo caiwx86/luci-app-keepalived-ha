@@ -69,7 +69,7 @@ if [ "$ROLE" = "main" ]; then
 	DEF_PEER=$(ka_cfg main peer_ip "")
 	OPP_PRIO=$(ka_cfg peer priority 100)
 else
-	DEF_PRIO=$(ka_cfg peer priority 100)
+	DEF_PRIO=$(ka_cfg peer priority 150)
 	DEF_PEER=$(ka_cfg peer main_ip "")
 	OPP_PRIO=$(ka_cfg main priority 50)
 fi

@@ -4,6 +4,7 @@
 'require fs';
 'require uci';
 'require ui';
+'require tools.widgets as widgets';
 
 var INITD = '/etc/init.d/keepalived-ha';
 
@@ -54,6 +55,7 @@ return view.extend({
 	},
 
 	render: function () {
+		var initialRole = uci.get('keepalived-ha', 'general', 'role') || 'main';
 		var map = new form.Map('keepalived-ha', T('Keepalived 高可用', 'Keepalived HA'),
 			T('默认显示“基本参数”，其余模块点击标签页展开。保存并应用会先校验再平滑重载，不会中断 VIP。',
 			  'Basics are shown first, every other group is one click away. Save & Apply validates and reloads keepalived without dropping the VIP.'));
@@ -78,10 +80,27 @@ return view.extend({
 		o.value('main', T('主路由（备机持有 VIP 时优先级较低）', 'Main router (lower priority)'));
 		o.value('peer', T('从路由（默认持有 VIP）', 'Peer router (holds the VIP by default)'));
 		o.default = 'main';
+		// Keep the priority in sync with the role while the user has not
+		// entered a custom value (it still holds the other role's default).
+		o.onchange = function (ev, section_id, value) {
+			var row = document.getElementById('cbi-keepalived-ha-general-priority');
+			var input = row ? row.querySelector('input') : null;
+			if (!input)
+				return;
+			var next = (value === 'peer') ? '150' : '50';
+			var other = (value === 'peer') ? '50' : '150';
+			var cur = String(input.value || '');
+			if (cur === '' || cur === other)
+				input.value = next;
+		};
 
-		o = s.taboption('basic', form.Value, 'interface', T('接口', 'Interface'));
+		o = s.taboption('basic', widgets.DeviceSelect, 'interface', T('接口', 'Interface'));
+		o.noaliases = true;
+		o.nocreate = true;
 		o.default = 'br-lan';
 		o.rmempty = false;
+		o.description = T('承载 VIP 的接口，下拉列表来自本机实际网口',
+			'Interface carrying the VIP; the list is read from the device');
 
 		o = s.taboption('basic', form.Value, 'vip', T('虚拟 IP（VIP）', 'Virtual IP'));
 		o.default = '192.168.1.5';
@@ -111,9 +130,11 @@ return view.extend({
 		o.description = T('两端必须一致', 'Must match on both nodes');
 
 		o = s.taboption('basic', form.Value, 'priority', T('优先级', 'Priority'));
-		o.default = '50';
 		o.datatype = 'range(1,254)';
-		o.description = T('数值大的一方持有 VIP', 'The higher priority holds the VIP');
+		// Default follows the role: peer 150, main 50.
+		o.default = (initialRole === 'peer') ? '150' : '50';
+		o.description = T('数值大的一方持有 VIP；默认主路由 50、从路由 150',
+			'The higher priority holds the VIP; defaults: main 50, peer 150');
 
 		o = s.taboption('basic', form.Value, 'advert_int', T('通告间隔（秒）', 'Advert interval (s)'));
 		o.default = '1';

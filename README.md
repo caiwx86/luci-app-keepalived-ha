@@ -92,7 +92,7 @@ uci commit keepalived-ha
 /etc/init.d/keepalived-ha restart
 ```
 
-**从路由**（默认持有 VIP，优先级高）：同上，把 `role` 改为 `peer`、`priority` 改为 `100`、`peer_ip` 填主路由。
+**从路由**（默认持有 VIP，优先级高）：同上，把 `role` 改为 `peer`（优先级会自动填 150）、`peer_ip` 填主路由。
 
 VIP 必须是 **第三个地址**，不能等于任何一台设备的真实 IP（生成配置时会直接拒绝）。
 
@@ -106,12 +106,12 @@ VIP 必须是 **第三个地址**，不能等于任何一台设备的真实 IP�
 |---|---|---|
 | `enabled` | 1 | 服务总开关 |
 | `role` | main | `main` / `peer`，只影响默认值与界面提示 |
-| `interface` | br-lan | 承载 VIP 的接口 |
+| `interface` | br-lan | 承载 VIP 的接口（界面为下拉框，列出本机网口） |
 | `vip` / `vip_prefix` | 192.168.1.5 / 24 | 虚拟 IPv4 与掩码长度 |
 | `vip6` | - | 虚拟 IPv6，会额外生成 `native_ipv6` 实例 |
 | ~B~ipv6~B~ | 0 | IPv6 VIP 总开关；关闭时忽略 ~B~vip6~B~（界面中也会隐藏 IPv6 字段） |
 | `vrid` | 51 | 1-255，两端必须一致 |
-| `priority` | 50 / 100 | 数值大的一方持有 VIP |
+| `priority` | 50 / 150 | 数值大的一方持有 VIP；界面按角色自动填默认值 |
 | `advert_int` | 1 | 通告间隔（秒），两端一致 |
 | `vrrp_version` | 3 | 2 或 3；**两端必须一致**，否则双主 |
 | `auth_type` / `auth_pass` | none / - | 仅 v2 支持 PASS/AH，密码 ≤8 位字母数字 |

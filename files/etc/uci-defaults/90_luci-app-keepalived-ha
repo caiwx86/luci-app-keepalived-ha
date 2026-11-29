@@ -79,8 +79,6 @@ done
 uci -q commit "$CFG"
 
 # --------------------------------------------------------------- services ---
-[ -n "$KA_DRY_RUN" ] && exit 0
-
 if [ -x /etc/init.d/keepalived ]; then
 	/etc/init.d/keepalived disable 2>/dev/null
 	/etc/init.d/keepalived stop 2>/dev/null

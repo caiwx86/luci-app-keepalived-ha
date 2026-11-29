@@ -9,7 +9,8 @@
 [ -n "$KA_LIBEXEC" ] || KA_LIBEXEC="/usr/libexec/keepalived-ha"
 . "$KA_LIBEXEC/lib.sh"
 
-[ -n "$KA_SCRIPTS" ] || KA_SCRIPTS="/usr/libexec/keepalived-ha"
+KA_SCRIPTS="/usr/libexec/keepalived-ha"
+
 
 MODE="write"
 case "$1" in
@@ -232,12 +233,6 @@ emit_instance() {
 	printf '}\n'
 }
 
-instance_prefix() {
-	_p="$1"
-	need_int "instance vip_prefix" "$_p" 1 32 >/dev/null 2>&1 || _p="$VIP_PREFIX"
-	printf '%s' "$_p"
-}
-
 # ------------------------------------------------------------------- body ---
 {
 	printf '# luci-app-keepalived-ha %s -- generated from /etc/config/keepalived-ha, do not edit\n' "$KA_VERSION"
@@ -269,7 +264,8 @@ instance_prefix() {
 		_i_prio=$(ka_cfg "$sec" priority "$PRIO")
 		_i_peer=$(ka_cfg "$sec" peer_ip "$PEER_IP")
 		_i_peer6=$(ka_cfg "$sec" peer_ip6 "$PEER_IP6")
-		_i_prefix=$(instance_prefix "$(ka_cfg "$sec" vip_prefix "$VIP_PREFIX")")
+		_i_prefix=$(ka_cfg "$sec" vip_prefix "$VIP_PREFIX")
+		need_int "instance '$sec' vip_prefix" "$_i_prefix" 1 32 || continue
 
 		if [ -z "$_i_if" ]; then err "instance '$sec': interface is required"; continue; fi
 		if [ -z "$_i_vip" ] && [ -z "$_i_vip6" ]; then err "instance '$sec': vip or vip6 is required"; continue; fi

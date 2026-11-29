@@ -7,9 +7,8 @@
 . "$KA_LIBEXEC/lib.sh"
 . "$KA_LIBEXEC/fw.sh"
 
-[ -n "$KA_SYSCTL_FILE" ] || KA_SYSCTL_FILE="/etc/sysctl.d/90-keepalived-ha.conf"
-[ -n "$KA_RP_FILTER_DIR" ] || KA_RP_FILTER_DIR="/proc/sys/net/ipv4/conf"
-SYSCTL_FILE="$KA_SYSCTL_FILE"
+SYSCTL_FILE="/etc/sysctl.d/90-keepalived-ha.conf"
+RP_FILTER_DIR="/proc/sys/net/ipv4/conf"
 
 ka_ensure_dir "$KA_STATE_DIR"
 ka_ensure_dir "$(dirname "$KA_GEN_CONF")"
@@ -42,7 +41,7 @@ rp_ifaces() {
 rp_apply() {
 	for _i in $(rp_ifaces); do
 		[ -n "$_i" ] || continue
-		_f="$KA_RP_FILTER_DIR/$_i/rp_filter"
+		_f="$RP_FILTER_DIR/$_i/rp_filter"
 		[ -f "$_f" ] || continue
 		_saved="$KA_STATE_DIR/rp_filter.$_i"
 		[ -f "$_saved" ] || cat "$_f" > "$_saved" 2>/dev/null

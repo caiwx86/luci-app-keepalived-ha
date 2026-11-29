@@ -8,7 +8,6 @@ KA_VERSION="2.0.0"
 
 [ -n "$KA_STATE_DIR" ] || KA_STATE_DIR="/var/run/keepalived-ha"
 [ -n "$KA_GEN_CONF" ] || KA_GEN_CONF="/var/etc/keepalived-ha.conf"
-[ -n "$KA_ETC_DIR" ] || KA_ETC_DIR="/etc/keepalived-ha"
 [ -n "$KA_LIBEXEC" ] || KA_LIBEXEC="/usr/libexec/keepalived-ha"
 
 # ---------------------------------------------------------------- logging ---
@@ -47,17 +46,6 @@ ka_bool() {
 		1|on|true|yes|enabled|enable) return 0 ;;
 	esac
 	return 1
-}
-
-# ka_num <value> <default> <min> <max> ; prints a sane number
-ka_num() {
-	_ka_val="$1"; _ka_dv="$2"; _ka_min="$3"; _ka_max="$4"
-	case "$_ka_val" in
-		''|*[!0-9]*) _ka_val="$_ka_dv" ;;
-	esac
-	[ "$_ka_val" -ge "$_ka_min" ] 2>/dev/null || _ka_val="$_ka_dv"
-	[ "$_ka_val" -le "$_ka_max" ] 2>/dev/null || _ka_val="$_ka_dv"
-	printf '%s' "$_ka_val"
 }
 
 # ------------------------------------------------------------------ misc ----

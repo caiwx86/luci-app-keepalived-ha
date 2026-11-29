@@ -53,6 +53,11 @@ start_service() {
 		fi
 		return 1
 	done
+	if ! command -v keepalived >/dev/null 2>&1; then
+		ka_log err "keepalived is not installed, cannot start the HA service"
+		return 1
+	fi
+
 	/usr/libexec/keepalived-ha/setup.sh || ka_log warn "host preparation was incomplete"
 
 	procd_open_instance keepalived

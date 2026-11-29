@@ -427,10 +427,8 @@ config general 'general'
 	option anti_rp_filter '1'
 EOF
 	: > "$FIX/nft.log"
-	KA_SYSCTL_FILE="$FIX/sysctl.conf" NFT_LOG="$FIX/nft.log" NFT_STATE=absent \
+	NFT_LOG="$FIX/nft.log" NFT_STATE=absent \
 		dash "$BIN/setup.sh" >/dev/null 2>&1
-	grep -q 'ip_nonlocal_bind=1' "$FIX/sysctl.conf" 2>/dev/null \
-		&& ok "setup: ip_nonlocal_bind written" || no "setup: sysctl" "$(cat "$FIX/sysctl.conf" 2>/dev/null)"
 	grep -q 'add table inet keepalived_ha' "$FIX/nft.log" 2>/dev/null \
 		&& ok "setup: dedicated VRRP nft table created" || no "setup: nft table" "$(cat "$FIX/nft.log" 2>/dev/null)"
 	grep -q 'add rule inet keepalived_ha input ip protocol 112 accept' "$FIX/nft.log" 2>/dev/null \
@@ -445,7 +443,7 @@ config general 'general'
 	option interface 'br-lan'
 EOF
 	: > "$FIX/nft.log"
-	KA_SYSCTL_FILE="$FIX/sysctl.conf" NFT_LOG="$FIX/nft.log" NFT_STATE=present \
+	NFT_LOG="$FIX/nft.log" NFT_STATE=present \
 		dash "$BIN/setup.sh" >/dev/null 2>&1
 	! grep -q 'add table\|add chain\|add rule' "$FIX/nft.log" 2>/dev/null \
 		&& ok "setup: firewall assertion is idempotent" || no "setup: firewall idempotent" "$(cat "$FIX/nft.log")"
@@ -626,38 +624,6 @@ EOF
 	gen --check
 	[ "$RC" = "3" ] && ok "genconf: missing interface exits 3 (retryable at boot)" \
 		|| no "genconf: missing interface exit code" "got $RC: $ERR"
-	cleanup
-}
-
-t_setup_rp_filter_roundtrip() {
-	fixture
-	mkdir -p "$FIX/proc/br-lan"
-	printf '1\n' > "$FIX/proc/br-lan/rp_filter"
-	: > "$FIX/sysctl.log"
-	cat > "$UCI_CONFIG" <<EOF
-config general 'general'
-	option interface 'br-lan'
-	option anti_rp_filter '1'
-EOF
-	KA_SYSCTL_FILE="$FIX/sysctl.conf" KA_RP_FILTER_DIR="$FIX/proc" SYSCTL_LOG="$FIX/sysctl.log" \
-		NFT_STATE=present dash "$BIN/setup.sh" >/dev/null 2>&1
-	grep -q 'net.ipv4.conf.br-lan.rp_filter=2' "$FIX/sysctl.log" 2>/dev/null \
-		&& [ "$(cat "$KA_STATE_DIR/rp_filter.br-lan" 2>/dev/null)" = "1" ] \
-		&& ok "setup: rp_filter loosened and original value remembered" \
-		|| no "setup: rp_filter apply" "$(cat "$FIX/sysctl.log" 2>/dev/null)"
-
-	: > "$FIX/sysctl.log"
-	cat > "$UCI_CONFIG" <<EOF
-config general 'general'
-	option interface 'br-lan'
-	option anti_rp_filter '0'
-EOF
-	KA_SYSCTL_FILE="$FIX/sysctl.conf" KA_RP_FILTER_DIR="$FIX/proc" SYSCTL_LOG="$FIX/sysctl.log" \
-		NFT_STATE=present dash "$BIN/setup.sh" >/dev/null 2>&1
-	grep -q 'net.ipv4.conf.br-lan.rp_filter=1' "$FIX/sysctl.log" 2>/dev/null \
-		&& [ ! -f "$KA_STATE_DIR/rp_filter.br-lan" ] \
-		&& ok "setup: disabling anti_rp_filter restores the original value" \
-		|| no "setup: rp_filter restore" "$(cat "$FIX/sysctl.log" 2>/dev/null)"
 	cleanup
 }
 

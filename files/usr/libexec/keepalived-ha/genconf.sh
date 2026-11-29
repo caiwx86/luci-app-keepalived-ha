@@ -105,7 +105,9 @@ case "$CHECK_MODE" in all|any) ;; *) err "check_mode must be all or any (got '$C
 
 printf '%s\n' "$WEIGHT" | grep -Eq '^-?[0-9]+$' || err "health_weight must be an integer (got '$WEIGHT')"
 if printf '%s\n' "$WEIGHT" | grep -Eq '^-?[0-9]+$'; then
-	[ "$WEIGHT" -ge -250 ] && [ "$WEIGHT" -le 0 ] || err "health_weight must be between -250 and 0"
+	if [ "$WEIGHT" -lt -250 ] || [ "$WEIGHT" -gt 0 ]; then
+		err "health_weight must be between -250 and 0"
+	fi
 fi
 
 if [ "$VERSION" = "3" ]; then

@@ -57,7 +57,7 @@ SB=false
 
 INST_JSON=""
 if [ -f "$KA_STATE_DIR/instances" ]; then
-	while IFS='|' read -r iname iifc ivip ivrid iprio iprefix; do
+	while IFS='|' read -r iname iifc ivip ivrid iprio _iprefix; do
 		[ -n "$iname" ] || continue
 		ivrid=$(num_or_zero "$ivrid")
 		iprio=$(num_or_zero "$iprio")

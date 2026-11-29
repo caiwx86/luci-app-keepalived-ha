@@ -705,6 +705,25 @@ t_ci_workflow() {
 	fi
 }
 
+
+t_shellcheck() {
+	fixture
+	sc=$(command -v shellcheck 2>/dev/null)
+	[ -n "$sc" ] || sc="$SHELLCHECK"
+	if [ -z "$sc" ] || ! "$sc" --version >/dev/null 2>&1; then
+		ok "shellcheck: skipped (binary not available)"
+		cleanup
+		return
+	fi
+	out=$("$sc" -s sh -S warning -e SC2034 -f gcc $(shell_files) 2>&1)
+	if [ -z "$out" ]; then
+		ok "shellcheck: no warnings in the shipped scripts"
+	else
+		no "shellcheck: warnings found" "$(printf '%s' "$out" | head -n 5)"
+	fi
+	cleanup
+}
+
 # ------------------------------------------------------------- packaging ----
 t_makefile_paths() {
 	listed=$(grep -o '\./files/[^[:space:]]*' "$ROOT/Makefile" | sed 's|^\./||' | sort -u)

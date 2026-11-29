@@ -227,11 +227,11 @@ Webhook 在后台执行，超时默认 5 秒，**不会阻塞 keepalived**。
 ## 12. 开发与测试
 
 ```
-dash tests/run.sh                     # 48 项自动化断言
+dash tests/run.sh                     # 49 项自动化断言
 python3 tests/lib/lint_keepalived_conf.py /var/etc/keepalived-ha.conf
 ```
 
-测试覆盖：配置生成与校验、健康检查、通知/联动、状态 JSON、防火墙与 sysctl、v1 迁移、POSIX 兼容、JS/JSON 语法、keepalived 指令白名单、LuCI 视图渲染（Node mock）、CI 工作流。详见 `docs/TEST-REPORT.md`。
+测试覆盖：配置生成与校验、健康检查、通知/联动、状态 JSON、防火墙与 sysctl、v1 迁移、POSIX 兼容、JS/JSON 语法、keepalived 指令白名单、LuCI 视图渲染（Node mock）、CI 工作流；安装了 shellcheck 时额外做一次静态检查。详见 `docs/TEST-REPORT.md`。
 
 改动明细见 `docs/CHANGE-LIST.md`；会话同步见 `docs/CONNTRACKD.md`。
 

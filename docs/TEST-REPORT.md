@@ -2,7 +2,7 @@
 
 > 被测版本：2.0.0-r1（分支 `v2.0`）
 > 测试时间：2026-11-29
-> 结论：**48 / 48 断言通过**；代码级与配置级验证通过，**硬件/浏览器级待现场验收**（见 §7）。
+> 结论：**49 / 49 断言通过**；代码级与配置级验证通过，**硬件/浏览器级待现场验收**（见 §7）。
 
 ---
 
@@ -47,8 +47,8 @@
 ## 3. 结果汇总
 
 ```
-1..48
-# pass 48, fail 0
+1..49
+# pass 49, fail 0
 ```
 
 | 组 | 断言数 | 结果 |
@@ -60,11 +60,12 @@
 | setup（sysctl/防火墙） | 6 | 全部通过 |
 | migrate（v1 迁移） | 4 | 全部通过 |
 | static（语法/可移植性） | 4 | 全部通过 |
+| shellcheck（静态检查） | 1 | 全部通过（0 警告） |
 | lint（keepalived 语法） | 2 | 全部通过 |
 | packaging（安装清单/版本一致性） | 2 | 全部通过 |
 | luci-js（视图渲染） | 1 | 全部通过 |
 | ci（工作流） | 1 | 全部通过 |
-| **合计** | **48** | **48 pass / 0 fail** |
+| **合计** | **49** | **49 pass / 0 fail** |
 
 ---
 
@@ -244,7 +245,7 @@ opkg install --force-reinstall luci-app-keepalived-ha_1.0-r4_all.ipk
 ```
 git clone https://github.com/caiwx86/luci-app-keepalived-ha.git
 cd luci-app-keepalived-ha
-dash tests/run.sh                       # 48 项
+dash tests/run.sh                       # 49 项
 cat tests/results/latest.tap            # 已保存的完整输出
 ```
 
@@ -277,3 +278,5 @@ cat tests/results/latest.tap            # 已保存的完整输出
 | 重复 VRID 判定、迁移、防火墙幂等 | 既有用例回归 | 通过 |
 
 仍未闭环（必须真机）：SIGHUP 后进程存活与 VIP 保持、procd 重启策略、真实 fw4/nft 加载、浏览器实际渲染。
+
+补充：`shellcheck 0.10.0 -s sh -S warning` 对 13 个随包脚本为 **0 警告**（排除 rc.common 与版本常量相关的 SC2034 误报）。

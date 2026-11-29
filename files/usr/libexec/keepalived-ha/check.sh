@@ -103,6 +103,7 @@ DETAIL=""
 
 _OLDIFS=$IFS
 IFS=','
+# shellcheck disable=SC2086  # deliberate split on commas, not on spaces
 set -- $TARGETS
 IFS=$_OLDIFS
 

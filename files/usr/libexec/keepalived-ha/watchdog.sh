@@ -45,7 +45,9 @@ while :; do
 	# --- VIP self-heal, per instance --------------------------------------
 	if ka_keepalived_running && [ -f "$KA_STATE_DIR/instances" ]; then
 		while IFS='|' read -r _name _iface _vip _vrid _prio _prefix; do
-			[ -n "$_name" ] && [ -n "$_vip" ] && [ -n "$_iface" ] || continue
+			if [ -z "$_name" ] || [ -z "$_vip" ] || [ -z "$_iface" ]; then
+				continue
+			fi
 			[ "$(ka_state_get "$_name")" = "MASTER" ] || continue
 
 			# A state file older than 60s means keepalived is restarting or

@@ -17,6 +17,7 @@ jobs:
     # does not contain "GNU"; the OpenWrt SDK host prerequisite probe rejects
     # it. 22.04 still ships GNU coreutils and builds both SDKs fine.
     runs-on: ubuntu-22.04
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -58,14 +59,16 @@ jobs:
 
       - name: Build package
         run: |
-          set -e
+          set -eux
           cd sdk
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
+          # Only the feeds we need: 'luci' for luci-base, 'packages' for
+          # keepalived. 'feeds update -a' pulls several GB and can stall.
+          timeout 900 ./scripts/feeds update luci packages
+          timeout 600 ./scripts/feeds install -a -p luci -p packages
           mkdir -p package/custom
           ln -s "$GITHUB_WORKSPACE" package/custom/luci-app-keepalived-ha
-          make defconfig
-          make package/custom/luci-app-keepalived-ha/compile V=s
+          timeout 600 make defconfig
+          timeout 1800 make -j"$(nproc)" package/custom/luci-app-keepalived-ha/compile V=s
 
       - name: Collect artifacts
         run: |

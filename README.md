@@ -115,7 +115,7 @@ VIP 必须是 **第三个地址**，不能等于任何一台设备的真实 IP�
 | `advert_int` | 1 | 通告间隔（秒），两端一致 |
 | `vrrp_version` | 3 | 2 或 3；**两端必须一致**，否则双主 |
 | `auth_type` / `auth_pass` | none / - | 仅 v2 支持 PASS/AH，密码 ≤8 位字母数字 |
-| `preempt` / `preempt_delay` | 1 / 0 | 抢占及抢占延迟（吸收重启抖动，建议 30-60） |
+| `preempt` / `preempt_delay` | 1 / 30 | 抢占及抢占延迟（默认 30 秒，吸收重启抖动） |
 | `unicast` / `peer_ip` / `peer_ip6` | 0 / - / - | 单播模式，解决 IGMP snooping、AP 隔离导致组播不通 |
 | `instance_name` | VI_LAN | 实例名，出现在状态文件和日志里 |
 | `check_targets` | - | 健康检查目标，逗号分隔，见 §6 |
@@ -123,7 +123,7 @@ VIP 必须是 **第三个地址**，不能等于任何一台设备的真实 IP�
 | `check_interval` | 3 | 检查间隔，同时是 keepalived `interval` |
 | `check_timeout` | 2 | 单个目标超时 |
 | `fail_threshold` / `recover_threshold` | 3 / 2 | keepalived `fall` / `rise` |
-| `health_weight` | -60 | 检查失败时的降权值，必须让 `priority + weight` 低于对端优先级 |
+| `health_weight` | -110 | 检查失败时的降权值；默认值可让 150 的从路由降到 50 以下 |
 | `control_service` | 1 | 服务联动总开关 |
 | `control_service_name` | openclash | `/etc/init.d/<名字>` |
 | `control_cmd_master` / `control_cmd_backup` | start / stop | 成为 MASTER / 回到 BACKUP 时执行 |
@@ -212,6 +212,7 @@ Webhook 在后台执行，超时默认 5 秒，**不会阻塞 keepalived**。
 | 组播不通 | `nft list table inet keepalived_ha`；交换机 IGMP snooping | 开 `unicast=1` 并填 `peer_ip` |
 | 改了配置不生效 | `genconf.sh --check`；`diagnose.sh` | 配置非法时服务**不会**重启，日志里有原因 |
 | 健康检查永远不触发切换 | 算 `priority + weight` 是否低于对端 | 调大 `health_weight` 的绝对值 |
+| 日志出现 ~B~Disabling track script ... due to insecure~B~ | ~B~/~B~ 或 ~B~/usr~B~ 的属主不是 root（个别厂商镜像） | ~B~setup.sh~B~ 会自动修正；也可手动 ~B~chown root:root / /usr~B~ |
 | 升级后立刻双主 | 两端 `vrrp_version` 是否一致 | 先两端都升到 v2.0，再统一改 v3 |
 
 ---
@@ -238,6 +239,210 @@ git checkout v2.0.0-tests -- tests                   # 需要时恢复
 ```
 
 历史测试报告见 `docs/TEST-REPORT.md`（归档时 46 / 46 通过）。改动明细见 `docs/CHANGE-LIST.md`；会话同步见 `docs/CONNTRACKD.md`。
+
+## 13. 界面说明
+
+
+### 13.1 概览
+
+
+- 运行状态：服务是否运行、角色、VIP 与所在接口、对端可达性、防火墙 VRRP 放行、健康检查结果
+- VIP 不在接口子网时显示红色告警（LAN 客户端无法访问该 VIP）
+- VRRP 实例表：实例名、接口、VIP、VRID、优先级、状态、VIP 是否已绑定、持续时间
+- 操作按钮：启动服务 / 立即刷新 / 停止服务 / 重启服务
+
+### 13.2 设置 · 基本参数
+
+
+- 角色、接口（下拉框，列出本机真实网口）、VIP/掩码、VRID、优先级、通告间隔、VRRP 版本与认证
+- 抢占开关与抢占延迟（默认 30 秒）
+- 单播模式与对端地址
+- “启用 IPv6 VIP”开关：关闭时 IPv6 字段自动隐藏，开启后才显示
+
+### 13.3 设置 · 健康检查
+
+
+- 检查目标支持 ping、tcp、http、cmd 四类，英文逗号分隔
+- 判定方式：全部通过 / 任一通过
+- 检查间隔、单次超时、失败次数、恢复次数、降权值（默认 -110）
+
+### 13.4 设置 · 服务联动
+
+
+- 成为 MASTER 时执行的动作（start/stop/restart/ignore），回到 BACKUP 时的动作
+- 只有打开“启用服务联动”才显示服务名与动作选项
+
+### 13.5 设置 · 通知
+
+
+- hotplug 事件：状态变化时触发 /etc/hotplug.d/keepalived-ha/ 下的脚本
+- Webhook：只接受 http:// 与 https://，负载支持 @HOST@、@INSTANCE@、@STATE@ 占位符
+
+### 13.6 设置 · 高级
+
+
+- 看门狗间隔（对端可达性与状态刷新）
+- 脑裂检测（需要 tcpdump）
+- 接口 rp_filter 宽松模式
+- MASTER 时执行 conntrackd（实验）
+
+### 13.7 实例（多 VLAN）
+
+
+- 主实例在“设置”页；这里为每个额外 VLAN 添加一个 VRRP 实例
+- 每个实例独立接口、VIP、VRID、优先级、对端 IP，VRID 不能重复
+
+### 13.8 日志
+
+
+- 实时显示最近的 keepalived 相关 syslog（默认 300 行，最多 2000 行）
+
+## 14. 功能详解
+
+### 14.1 基本参数
+
+| 选项 | 默认 | 说明 |
+|---|---|---|
+| enabled | 1 | 关闭后停止 keepalived 并释放 VIP |
+| role | main | main 优先级 50；peer 优先级 150（切换角色时若仍是另一个默认值会自动跟着变） |
+| interface | br-lan | 承载 VIP 的接口；界面是下拉框，选项来自本机网口 |
+| vip / vip_prefix | - / 24 | 虚拟 IPv4；必须在接口子网内，且不能等于任一节点真实 IP |
+| ipv6 | 0 | IPv6 总开关；关闭时忽略 vip6，界面也隐藏 IPv6 字段 |
+| vip6 / vip6_prefix | - / 64 | 虚拟 IPv6，会额外生成 native_ipv6 实例（要求 VRRPv3） |
+| vrid | 51 | 虚拟路由 ID，同一广播域内必须唯一，两端必须一致 |
+| priority | 50 / 150 | 数值大的一方持有 VIP；健康检查失败时叠加 health_weight |
+| advert_int | 1 | VRRP 通告间隔（秒），两端一致 |
+| vrrp_version | 3 | 2 或 3；用 IPv6 必须选 3 |
+| auth_type / auth_pass | none / - | VRRPv2 支持 PASS/AH，密码最多 8 位字母数字；VRRPv3 不支持认证 |
+| preempt | 1 | 允许抢占；关闭后高优先级不会主动抢回 VIP |
+| preempt_delay | 30 | 抢占延迟（秒），用于吸收重启抖动 |
+| unicast | 0 | 单播模式；交换机禁组播/AP 隔离时使用 |
+| peer_ip / peer_ip6 | - | 单播通告目标；peer_ip 同时用于对端可达性显示，peer_ip6 仅在“单播 + IPv6”时显示 |
+| instance_name | VI_LAN | keepalived 实例名，只允许字母、数字、点、横线、下划线（最长 32） |
+
+### 14.2 健康检查
+
+目标语法（英文逗号分隔）：
+
+    ping:223.5.5.5          # 默认 1 个包
+    ping:223.5.5.5:3        # 3 个包
+    ping:[fd00::1]:3        # IPv6 需要方括号
+    tcp:10.0.10.1:53        # TCP 端口探测（需要 nc）
+    http://10.0.10.1/health # HTTP 2xx/3xx 视为成功
+    cmd:pgrep -f openclash  # 自定义命令，退出码 0 视为成功
+
+- 判定方式：all 全部通过才健康；any 任一通过即健康
+- 失败/恢复次数：连续失败 fail_threshold 次后降权；连续成功 recover_threshold 次后恢复
+- 降权值：检查失败时 priority + health_weight 必须低于对端优先级，否则不会切换。默认 -110 可让 150 的从路由降到 40，低于主路由 50
+- 超时预算：脚本总耗时被限制在“检查间隔 - 1”秒内，超出直接判失败，避免 keepalived 超时
+- 检查结果写入 /var/run/keepalived-ha/checks，概览页展示
+
+### 14.3 服务联动
+
+- 打开“启用服务联动”，填写 /etc/init.d/ 下的服务名（如 openclash）
+- MASTER 动作与 BACKUP 动作：start / stop / restart / ignore
+- 切换时由 notify 脚本调用，带超时；动作幂等，重复触发不会出错
+- 典型用途：只有持有 VIP 的节点才启动 OpenClash/AdGuardHome 等单实例服务
+
+### 14.4 通知
+
+hotplug：状态变化时执行 hotplug-call keepalived-ha，脚本放在 /etc/hotplug.d/keepalived-ha/，可用环境变量 ACTION（MASTER/BACKUP/FAULT）、INSTANCE、HOST。
+
+Webhook 负载示例：
+
+    {"text":"@HOST@ @INSTANCE@ -> @STATE@"}
+
+- 仅支持 http:// / https://，其他协议会被忽略并记录告警
+- 超时 notify_webhook_timeout（默认 5 秒）
+- Telegram 示例：URL 填 https://api.telegram.org/bot<token>/sendMessage，负载填 {"chat_id":"<id>","text":"@HOST@ @STATE@"}
+- 钉钉/企业微信：按各自机器人格式填写 JSON 负载即可
+
+### 14.5 高级
+
+- 看门狗：定期 ping peer_ip 写 peer_alive 状态文件，并在服务异常时重启 keepalived
+- 脑裂检测：需要 tcpdump，检测到两个节点同时 MASTER 时记录告警
+- rp_filter：把 HA 接口的 rp_filter 设为宽松模式，避免严格反向路径过滤丢弃 VRRP 报文
+- conntrack：MASTER 时执行 conntrackd -c（实验性，需自行安装 conntrackd）
+
+### 14.6 多 VLAN 实例
+
+- 每个 VLAN 一个 config instance，各自设置接口、VIP、VRID、优先级、对端
+- 同一广播域内 VRID 必须唯一；IPv6 实例可以复用其 IPv4 兄弟实例的 VRID
+- 实例名只允许字母、数字、点、横线、下划线
+
+### 14.7 命令行工具
+
+    /usr/libexec/keepalived-ha/status.sh --json   # 机器可读状态（概览页用）
+    /usr/libexec/keepalived-ha/diagnose.sh        # 一键诊断
+    /usr/libexec/keepalived-ha/check.sh           # 手动跑一次健康检查
+    /usr/libexec/keepalived-ha/genconf.sh --check # 校验并生成配置
+    /usr/libexec/keepalived-ha/logs.sh 500        # 最近 500 行日志
+
+## 15. 使用教程
+
+### 15.1 双机主备（推荐流程）
+
+1. 两台路由器安装本插件，接入同一二层网络，各有一个同网段真实 IP（如 10.0.10.1 / 10.0.10.2）
+2. 主路由：角色“主路由”，VIP 填 10.0.10.254、掩码 24，VRID 51，认证 PASS + 密码，对端 IP 填从路由真实 IP
+3. 从路由：角色“从路由”（优先级自动 150），其余参数与主路由完全一致（VIP、VRID、认证、通告间隔）
+4. 两台都点“保存并应用”：先 genconf 校验，再 keepalived -t 预检，最后 SIGHUP 平滑重载，VIP 不中断
+5. 在概览页确认状态为 MASTER/BACKUP，ip addr show br-lan 能看到 VIP
+6. 切换测试：在主路由执行 /etc/init.d/keepalived-ha stop，VIP 应漂移到从路由；重新启动后等待 preempt_delay（30 秒）再抢回
+
+> 单播模式：交换机开启 IGMP snooping 或 AP 隔离导致组播不通时，打开“单播模式”，两端都填对方真实 IP。
+
+### 15.2 IPv6 VIP
+
+1. 基本参数里打开“启用 IPv6 VIP”
+2. 填 IPv6 VIP（如 fd00::5）与掩码（64）
+3. VRRP 版本必须为 3，两端 VRID/认证/通告间隔一致
+4. 保存并应用后会多出一个 native_ipv6 实例，概览页可看到其状态
+5. 单播 + IPv6 时，“对端 IPv6 地址”才会显示
+
+### 15.3 健康检查接入 WAN
+
+1. 健康检查页填 ping:223.5.5.5,ping:1.1.1.1，判定方式“全部通过”
+2. 降权值保持 -110（150-110=40 < 主路由 50）
+3. 保存并应用后，概览页“健康检查”变为正常
+4. 拔掉 WAN 或在防火墙上丢弃这两个地址，等待 3 次失败后本机优先级降到 40，备机接管 VIP
+5. 恢复 WAN 后 2 次成功即恢复优先级
+
+### 15.4 服务联动（OpenClash 示例）
+
+1. 服务联动页打开开关，服务名填 openclash
+2. MASTER 动作 start，BACKUP 动作 stop
+3. 保存并应用；切换后执行 /etc/init.d/openclash status 验证
+4. 若服务启动较慢，可把动作改成 restart 或配合 hotplug 脚本自行处理
+
+### 15.5 Webhook 通知
+
+1. 通知页填 Webhook 地址（https）
+2. 负载按机器人要求填写，例如 Telegram：{"chat_id":"123456","text":"@HOST@ @INSTANCE@ -> @STATE@"}
+3. 保存并应用后手动触发一次切换（停止/启动服务）验证收到消息
+4. 发送失败不会影响切换，只记录日志
+
+### 15.6 多 VLAN
+
+1. 实例页点“添加实例”，选择接口、填 VIP/VRID/优先级/对端
+2. VRID 与主实例及其他实例都不能重复
+3. 保存并应用，概览页会多出一行实例状态
+
+### 15.7 升级、热更新与回滚
+
+    # 命令行改配置
+    uci set keepalived-ha.general.priority='150'
+    uci commit keepalived-ha
+    /etc/init.d/keepalived-ha reload
+
+    # 热更新单个脚本（不重装包）
+    scp files/usr/libexec/keepalived-ha/genconf.sh root@10.0.10.2:/usr/libexec/keepalived-ha/
+    ssh root@10.0.10.2 /etc/init.d/keepalived-ha reload
+
+    # 回滚
+    cp /etc/config/keepalived-ha /etc/config/keepalived-ha.bak   # 升级前备份
+    opkg install luci-app-keepalived-ha_<旧版本>.ipk
+
+> 升级 LuCI 前端文件后如果界面没变化，刷新一次页面即可：资源 URL 带 ?v=<包数据库时间>，包更新后会自动变化。
 
 ## License
 

@@ -42,6 +42,7 @@ probe_ping() {
 			;;
 	esac
 	[ -n "$_c" ] || _c=1
+	case "$_h" in ''|-*|*[!A-Za-z0-9_.:-]*) return 1 ;; esac
 	ping -c "$_c" -W "$TIMEOUT" -n -q "$_h" >/dev/null 2>&1
 }
 
@@ -63,6 +64,7 @@ probe_tcp() {
 			;;
 	esac
 	case "$_p" in ''|*[!0-9]*) return 1 ;; esac
+	case "$_h" in ''|-*|*[!A-Za-z0-9_.:-]*) return 1 ;; esac
 	command -v nc >/dev/null 2>&1 || return 1
 	if [ "$(count_colons "$_h")" -gt 0 ]; then
 		nc -6 -w "$TIMEOUT" "$_h" "$_p" </dev/null >/dev/null 2>&1 && return 0
@@ -71,6 +73,10 @@ probe_tcp() {
 }
 
 probe_http() {
+	case "$1" in
+		http://*|https://*) ;;
+		*) return 1 ;;
+	esac
 	if command -v curl >/dev/null 2>&1; then
 		curl -fsS -m "$TIMEOUT" -o /dev/null "$1" >/dev/null 2>&1
 		return $?

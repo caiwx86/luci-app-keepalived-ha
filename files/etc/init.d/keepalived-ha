@@ -17,9 +17,24 @@ validate_config() {
 	fi
 	if command -v keepalived >/dev/null 2>&1; then
 		if ! keepalived -t -f "$KA_GEN_CONF" >/dev/null 2>&1; then
-			ka_log err "keepalived rejected $KA_GEN_CONF, NOT started"
-			keepalived -t -f "$KA_GEN_CONF" 2>&1 | tail -n 5 | while read -r l; do ka_log err "$l"; done
-			return 1
+			_err=$(keepalived -t -f "$KA_GEN_CONF" 2>&1 | tail -n 5)
+			case "$_err" in
+				*insecure*|*SECURITY*)
+					ka_log warn "keepalived rejects the health script (insecure path); starting without it"
+					if KA_NO_HEALTH=1 /usr/libexec/keepalived-ha/genconf.sh \
+					   && keepalived -t -f "$KA_GEN_CONF" >/dev/null 2>&1; then
+						ka_log warn "health based demotion is disabled on this firmware"
+					else
+						ka_log err "keepalived rejected $KA_GEN_CONF, NOT started"
+						return 1
+					fi
+					;;
+				*)
+					ka_log err "keepalived rejected $KA_GEN_CONF, NOT started"
+					printf '%s\n' "$_err" | while read -r l; do ka_log err "$l"; done
+					return 1
+					;;
+			esac
 		fi
 	fi
 	return 0

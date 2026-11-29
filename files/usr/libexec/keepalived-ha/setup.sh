@@ -13,6 +13,20 @@ RP_FILTER_DIR="/proc/sys/net/ipv4/conf"
 ka_ensure_dir "$KA_STATE_DIR"
 ka_ensure_dir "$(dirname "$KA_GEN_CONF")"
 
+# keepalived refuses scripts when any directory in their path is not owned by
+# root (security check). Some vendor images ship / and /usr owned by the build
+# user (e.g. 502), which would silently disable health tracking.
+for _d in / /usr; do
+	_uid=$(stat -c %u "$_d" 2>/dev/null)
+	if [ -n "$_uid" ] && [ "$_uid" != "0" ]; then
+		if chown root:root "$_d" 2>/dev/null; then
+			ka_log warn "fixed ownership of $_d (was uid $_uid); keepalived needs root owned paths"
+		else
+			ka_log err "$_d is owned by uid $_uid and cannot be chowned; health scripts may be rejected"
+		fi
+	fi
+done
+
 # ------------------------------------------------------------------ sysctl --
 build_sysctl() {
 	printf 'net.ipv4.ip_nonlocal_bind=1\n'

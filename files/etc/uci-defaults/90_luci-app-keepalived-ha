@@ -67,9 +67,9 @@ fi
 for kv in \
 		enabled=1 role=main vip=192.168.1.5 vip_prefix=24 interface=br-lan \
 		vrid=51 priority=50 advert_int=1 vrrp_version=3 auth_type=none \
-		preempt=1 preempt_delay=0 unicast=0 instance_name=VI_LAN \
+		preempt=1 preempt_delay=30 unicast=0 instance_name=VI_LAN \
 		check_targets= check_mode=all check_interval=3 check_timeout=2 \
-		fail_threshold=3 recover_threshold=2 health_weight=-60 \
+		fail_threshold=3 recover_threshold=2 health_weight=-110 \
 		control_service=1 control_service_name=openclash \
 		ipv6=0 control_cmd_master=start control_cmd_backup=stop \
 		notify_hotplug=1 notify_webhook= notify_webhook_timeout=5 \

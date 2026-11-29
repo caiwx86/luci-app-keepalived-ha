@@ -162,9 +162,9 @@ return view.extend({
 		o.description = T('关闭后优先级高的一侧不会主动抢回 VIP', 'When off, a higher priority node will not take the VIP back');
 
 		o = s.taboption('basic', form.Value, 'preempt_delay', T('抢占延迟（秒）', 'Preemption delay (s)'));
-		o.default = '0';
+		o.default = '30';
 		o.datatype = 'range(0,3600)';
-		o.description = T('用于吸收重启后的抖动，建议 30-60 秒', 'Absorbs reboot flapping, 30-60s is a good value');
+		o.description = T('默认 30 秒，用于吸收重启后的抖动', 'Defaults to 30s, absorbs flapping after a reboot');
 
 		o = s.taboption('basic', form.Flag, 'unicast', T('单播模式', 'Unicast mode'));
 		o.default = '0';
@@ -210,7 +210,7 @@ return view.extend({
 		o.datatype = 'range(1,20)';
 
 		o = s.taboption('health', form.Value, 'health_weight', T('降权值', 'Priority weight'));
-		o.default = '-60';
+		o.default = '-110';
 		o.datatype = 'range(-250,0)';
 		o.description = T('必须让“优先级+降权值”低于对端优先级，否则检查失败也不会切换',
 			'Priority + weight must stay below the peer priority, otherwise a failing check cannot trigger failover.');

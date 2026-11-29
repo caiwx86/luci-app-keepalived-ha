@@ -78,17 +78,22 @@ PEER_IP6=$(ka_cfg general peer_ip6 "")
 PRIO=$(ka_cfg general priority "$DEF_PRIO")
 
 PREEMPT=$(ka_cfg general preempt 1)
-PREEMPT_DELAY=$(ka_cfg general preempt_delay 0)
+PREEMPT_DELAY=$(ka_cfg general preempt_delay 30)
 UNICAST=$(ka_cfg general unicast 0)
 UNICAST_SRC=$(ka_cfg general unicast_src "")
 
 AUTH_TYPE=$(ka_cfg general auth_type none)
 AUTH_PASS=$(ka_cfg general auth_pass "")
-WEIGHT=$(ka_cfg general health_weight "-60")
+WEIGHT=$(ka_cfg general health_weight "-110")
 CHECK_INTERVAL=$(ka_cfg general check_interval "$(ka_cfg main check_interval 3)")
 FALL=$(ka_cfg general fail_threshold "$(ka_cfg main fail_threshold 3)")
 RISE=$(ka_cfg general recover_threshold "$(ka_cfg main recover_threshold 2)")
 CHECK_TARGETS=$(ka_cfg general check_targets "")
+# Internal escape hatch: the init script retries without health tracking when
+# keepalived rejects the script (e.g. a firmware whose / is not root-owned).
+if ka_bool "${KA_NO_HEALTH:-0}"; then
+	CHECK_TARGETS=""
+fi
 CHECK_MODE=$(ka_cfg general check_mode all)
 
 # ------------------------------------------------------------- validation ---
@@ -277,6 +282,8 @@ emit_instance() {
 	fi
 
 	INST_NAME=$(ka_cfg general instance_name VI_LAN)
+	ka_valid_name "$INST_NAME" || err "invalid instance_name '$INST_NAME' (use letters, digits, dot, dash or underscore)"
+	[ -n "$INST_NAME" ] || INST_NAME=VI_LAN
 	[ -n "$VIP" ] && emit_instance "$INST_NAME" "$IFACE" "$VRID" "$PRIO" "$VIP" "" "$PEER_IP" "$VIP_PREFIX" ""
 	[ -n "$VIP6" ] && emit_instance "$(printf '%s_v6' "$INST_NAME")" "$IFACE" "$VRID" "$PRIO" "" "$VIP6" "" "$VIP_PREFIX" "$PEER_IP6"
 

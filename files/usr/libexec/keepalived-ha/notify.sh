@@ -58,6 +58,13 @@ fi
 
 # ------------------------------------------------------------------ webhook -
 WEBHOOK=$(ka_cfg general notify_webhook "")
+case "$WEBHOOK" in
+	''|http://*|https://*) ;;
+	*)
+		ka_log warn "ignoring notify_webhook '$WEBHOOK' (only http:// and https:// are supported)"
+		WEBHOOK=""
+		;;
+esac
 if [ -n "$WEBHOOK" ] && [ "$STATE" != "$PREV" ]; then
 	_DATA=$(ka_cfg general notify_webhook_data '{"text":"@HOST@ @INSTANCE@ @STATE@"}')
 	_ESC_HOST=$(ka_json_escape "$HOST")

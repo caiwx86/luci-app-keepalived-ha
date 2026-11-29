@@ -213,4 +213,7 @@ v2 提交前做了一次独立评审（只读、按 P0/P1/P2 分级），下列�
 | notify 无参数 | 部分 keepalived 构建调用 notify 脚本时不传参数，状态文件永远写不出来 | 改为按状态生成的三个入口脚本，显式传入 MASTER/BACKUP/FAULT |
 | 状态页信息 | `status.sh` 增加 `config.subnet`，概览页在 VIP 越界时显示红色提示 |
 | 功能开关联动 | 设置页新增 `ipv6` 总开关：关闭时隐藏并忽略 IPv6 字段；`control_service` 关闭时隐藏服务名/动作；对端 IPv6 仅单播 + IPv6 时显示 |
+| 抢占延迟默认值 | `preempt_delay` 默认 30 秒（界面/UCI/genconf 同步） |
+| 降权值调整 | 从路由优先级改为 150 后，`health_weight` 默认改为 -110，否则 150-60=90 仍高于主路由 50，健康检查无法触发切换 |
+| 脚本安全自愈 | 个别镜像 `/`、`/usr` 属主不是 root，keepalived 会禁用所有 track 脚本；`setup.sh` 启动时自动 chown，失败时 init 会以“无健康检查”的配置降级启动而不是整体失败 |
 | 真机验证 | LibWrt 25.12 / aarch64 / keepalived 2.3.3：reload 成功、SIGHUP 保 VIP、状态 MASTER/BACKUP 正确、VIP 越界告警生效 |

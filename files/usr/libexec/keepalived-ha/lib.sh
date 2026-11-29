@@ -82,6 +82,14 @@ ka_json_escape() {
 	printf '%s' "$1" | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
 
+# Instance names end up in keepalived config keywords and state file names.
+ka_valid_name() {
+	case "$1" in
+		''|*[!A-Za-z0-9_.-]*) return 1 ;;
+	esac
+	[ "$(printf '%s' "$1" | wc -c)" -le 32 ]
+}
+
 # ------------------------------------------------------------------- net ----
 ka_valid_ipv4() {
 	case "$1" in

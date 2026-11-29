@@ -25,7 +25,7 @@ v1 是“能跑起来”的脚本集合（bash 依赖、手写 keepalived.conf�
 | 迁移 | `etc/uci-defaults/90_luci-app-keepalived-ha`（新增） | v1 配置迁移、协议版本保持 v2、清理旧文件 |
 | 前端 | `htdocs/.../view/keepalived-ha/*.js`（新增） | Lua CBI → LuCI JS，4 个页面 + menu.d + acl.d |
 | 打包 | `Makefile`（重写） | 依赖收敛、conffiles、postinst/prerm、apk/ipk 同源 |
-| 测试 | `tests/`（新增） | 39 项断言 + keepalived 指令 lint |
+| 测试 | `tests/`（新增） | 41 项断言 + keepalived 指令 lint |
 | 发布 | `.github/workflows/build.yml`（新增） | 23.05 / 24.10 SDK 双版本产物 |
 | 删除 | `etc/init.d/failover_watchdog`、`etc/keepalived/**`、`usr/lib/lua/**` | v1 实现全部移除 |
 

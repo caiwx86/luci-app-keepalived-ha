@@ -227,7 +227,7 @@ Webhook 在后台执行，超时默认 5 秒，**不会阻塞 keepalived**。
 ## 12. 开发与测试
 
 ```
-dash tests/run.sh                     # 39 项自动化断言
+dash tests/run.sh                     # 41 项自动化断言
 python3 tests/lib/lint_keepalived_conf.py /var/etc/keepalived-ha.conf
 ```
 

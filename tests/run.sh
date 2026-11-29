@@ -565,6 +565,33 @@ EOF
 	cleanup
 }
 
+
+# ------------------------------------------------------------- packaging ----
+t_makefile_paths() {
+	listed=$(grep -o '\./files/[^[:space:]]*' "$ROOT/Makefile" | sed 's|^\./||' | sort -u)
+	actual=$(cd "$ROOT" && find files -type f | sort)
+	missing=""
+	for f in $listed; do
+		[ -f "$ROOT/$f" ] || missing="$missing $f"
+	done
+	orphan=""
+	for f in $actual; do
+		printf '%s' "$listed" | grep -qx "$f" || orphan="$orphan $f"
+	done
+	if [ -z "$missing" ] && [ -z "$orphan" ]; then
+		ok "packaging: every installed file exists and nothing is orphaned"
+	else
+		no "packaging: Makefile install list matches files/" "missing:$missing orphan:$orphan"
+	fi
+}
+
+t_version_consistency() {
+	mv=$(sed -n 's/^PKG_VERSION:=//p' "$ROOT/Makefile")
+	kv=$(sed -n 's/^KA_VERSION="//p' "$ROOT/files/usr/libexec/keepalived-ha/lib.sh" | tr -d '"')
+	[ -n "$mv" ] && [ "$mv" = "$kv" ] && ok "packaging: PKG_VERSION matches KA_VERSION ($mv)" \
+		|| no "packaging: version mismatch" "Makefile=$mv lib.sh=$kv"
+}
+
 # ------------------------------------------------------------------- main ---
 printf 'TAP version 13\n'
 for fn in $(grep -o '^t_[a-z0-9_]*' "$0" | sed 's/^t_//'); do

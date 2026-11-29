@@ -2,7 +2,7 @@
 
 > 被测版本：2.0.0-r1（分支 `v2.0`）
 > 测试时间：2026-11-29
-> 结论：**39 / 39 断言通过**；代码级与配置级验证通过，**硬件/浏览器级待现场验收**（见 §7）。
+> 结论：**41 / 41 断言通过**；代码级与配置级验证通过，**硬件/浏览器级待现场验收**（见 §7）。
 
 ---
 
@@ -47,8 +47,8 @@
 ## 3. 结果汇总
 
 ```
-1..39
-# pass 39, fail 0
+1..41
+# pass 41, fail 0
 ```
 
 | 组 | 断言数 | 结果 |
@@ -61,7 +61,8 @@
 | migrate（v1 迁移） | 4 | 全部通过 |
 | static（语法/可移植性） | 4 | 全部通过 |
 | lint（keepalived 语法） | 2 | 全部通过 |
-| **合计** | **39** | **39 pass / 0 fail** |
+| packaging（安装清单/版本一致性） | 2 | 全部通过 |
+| **合计** | **41** | **41 pass / 0 fail** |
 
 ---
 
@@ -125,7 +126,12 @@
 3. 4 个 LuCI JS 视图 `node --check` 通过。
 4. menu.d / acl.d 为合法 JSON。
 
-### 4.8 lint（2）
+### 4.8 packaging（2）
+
+1. Makefile 里安装的每个文件都存在，并且 files 目录下没有漏装的孤儿文件。
+2. PKG_VERSION 与 lib.sh 的 KA_VERSION 一致。
+
+### 4.9 lint（2）
 
 1. 生成的配置通过 keepalived 指令白名单与语义检查。
 2. **反例**：v1 的 `control_openclash` 指令被明确判定为非法。
@@ -236,6 +242,6 @@ opkg install --force-reinstall luci-app-keepalived-ha_1.0-r4_all.ipk
 ```
 git clone https://github.com/caiwx86/luci-app-keepalived-ha.git
 cd luci-app-keepalived-ha
-dash tests/run.sh                       # 39 项
+dash tests/run.sh                       # 41 项
 cat tests/results/latest.tap            # 已保存的完整输出
 ```

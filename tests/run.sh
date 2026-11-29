@@ -614,6 +614,97 @@ EOF
 	cleanup
 }
 
+
+t_genconf_missing_iface_exit3() {
+	fixture
+	cat > "$UCI_CONFIG" <<'EOF'
+config general 'general'
+	option vip '192.168.1.5'
+	option interface 'br-missing'
+	option vrid '51'
+EOF
+	gen --check
+	[ "$RC" = "3" ] && ok "genconf: missing interface exits 3 (retryable at boot)" \
+		|| no "genconf: missing interface exit code" "got $RC: $ERR"
+	cleanup
+}
+
+t_setup_rp_filter_roundtrip() {
+	fixture
+	mkdir -p "$FIX/proc/br-lan"
+	printf '1\n' > "$FIX/proc/br-lan/rp_filter"
+	: > "$FIX/sysctl.log"
+	cat > "$UCI_CONFIG" <<EOF
+config general 'general'
+	option interface 'br-lan'
+	option anti_rp_filter '1'
+EOF
+	KA_SYSCTL_FILE="$FIX/sysctl.conf" KA_RP_FILTER_DIR="$FIX/proc" SYSCTL_LOG="$FIX/sysctl.log" \
+		NFT_STATE=present dash "$BIN/setup.sh" >/dev/null 2>&1
+	grep -q 'net.ipv4.conf.br-lan.rp_filter=2' "$FIX/sysctl.log" 2>/dev/null \
+		&& [ "$(cat "$KA_STATE_DIR/rp_filter.br-lan" 2>/dev/null)" = "1" ] \
+		&& ok "setup: rp_filter loosened and original value remembered" \
+		|| no "setup: rp_filter apply" "$(cat "$FIX/sysctl.log" 2>/dev/null)"
+
+	: > "$FIX/sysctl.log"
+	cat > "$UCI_CONFIG" <<EOF
+config general 'general'
+	option interface 'br-lan'
+	option anti_rp_filter '0'
+EOF
+	KA_SYSCTL_FILE="$FIX/sysctl.conf" KA_RP_FILTER_DIR="$FIX/proc" SYSCTL_LOG="$FIX/sysctl.log" \
+		NFT_STATE=present dash "$BIN/setup.sh" >/dev/null 2>&1
+	grep -q 'net.ipv4.conf.br-lan.rp_filter=1' "$FIX/sysctl.log" 2>/dev/null \
+		&& [ ! -f "$KA_STATE_DIR/rp_filter.br-lan" ] \
+		&& ok "setup: disabling anti_rp_filter restores the original value" \
+		|| no "setup: rp_filter restore" "$(cat "$FIX/sysctl.log" 2>/dev/null)"
+	cleanup
+}
+
+t_js_views_render() {
+	fixture
+	if ! command -v node >/dev/null 2>&1; then
+		ok "luci-js: skipped (node not available)"
+		cleanup
+		return
+	fi
+	if node "$ROOT/tests/js/run.js" > "$FIX/js.out" 2>&1; then
+		ok "luci-js: four views render, wire buttons and call uci.apply"
+	else
+		no "luci-js: view render" "$(tail -n 6 "$FIX/js.out")"
+	fi
+	cleanup
+}
+
+t_ci_workflow() {
+	if [ ! -f "$ROOT/.github/workflows/build.yml" ]; then
+		no "ci: workflow file exists" "missing"
+		return
+	fi
+	if command -v ruby >/dev/null 2>&1; then
+		out=$(ruby -ryaml -e '
+			d = YAML.load_file(ARGV[0])
+			j = d["jobs"]["build"]
+			v = j["strategy"]["matrix"]["version"]
+			raise "matrix versions" unless v.include?("23.05.5") && v.include?("24.10.0")
+			s = j["steps"].map { |x| x["name"] }
+			raise "Download SDK step" unless s.include?("Download SDK")
+			raise "zstd dependency" unless s.include?("Install build dependencies")
+			raise "dynamic sdk url" unless File.read(ARGV[0]).include?("openwrt-sdk-[^\"]*")
+		' "$ROOT/.github/workflows/build.yml" 2>&1)
+		if [ "$?" = "0" ]; then
+			ok "ci: workflow parses, matrix and SDK resolution are sane"
+		else
+			no "ci: workflow invalid" "$out"
+		fi
+	else
+		grep -q '23.05.5' "$ROOT/.github/workflows/build.yml" \
+			&& grep -q 'Download SDK' "$ROOT/.github/workflows/build.yml" \
+			&& ok "ci: workflow contains expected steps (ruby unavailable, shallow check)" \
+			|| no "ci: workflow content" "missing expected steps"
+	fi
+}
+
 # ------------------------------------------------------------- packaging ----
 t_makefile_paths() {
 	listed=$(grep -o '\./files/[^[:space:]]*' "$ROOT/Makefile" | sed 's|^\./||' | sort -u)

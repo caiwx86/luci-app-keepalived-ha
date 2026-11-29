@@ -25,7 +25,7 @@ v1 是“能跑起来”的脚本集合（bash 依赖、手写 keepalived.conf�
 | 迁移 | `etc/uci-defaults/90_luci-app-keepalived-ha`（新增） | v1 配置迁移、协议版本保持 v2、清理旧文件 |
 | 前端 | `htdocs/.../view/keepalived-ha/*.js`（新增） | Lua CBI → LuCI JS，4 个页面 + menu.d + acl.d |
 | 打包 | `Makefile`（重写） | 依赖收敛、conffiles、postinst/prerm、apk/ipk 同源 |
-| 测试 | `tests/`（新增） | 43 项断言 + keepalived 指令 lint |
+| 测试 | `tests/`（新增） | 48 项断言 + keepalived 指令 lint + LuCI 视图渲染 |
 | 发布 | `.github/workflows/build.yml`（新增） | 23.05 / 24.10 SDK 双版本产物 |
 | 删除 | `etc/init.d/failover_watchdog`、`etc/keepalived/**`、`usr/lib/lua/**` | v1 实现全部移除 |
 
@@ -175,4 +175,18 @@ v2 提交前做了一次独立评审（只读、按 P0/P1/P2 分级），下列�
 | P2 | VIP 自愈只覆盖主实例 | 遍历全部实例 |
 | P2 | “是否运行”判断会误认可执行任意 keepalived | 只认带本配置文件进程 |
 
-未修复（已记入限制）：接口晚于服务就绪时的重试窗口仅约 4 秒；关闭 `anti_rp_filter` 后已生效的 `rp_filter` 需重启恢复。
+二审遗留项已在下一轮修复，见 §8。
+
+---
+
+## 8. 第二轮：已知问题与风险修复
+
+| 问题 | 修复 | 验证 |
+|---|---|---|
+| 开机时接口未就绪，服务 4 秒内就放弃 | `genconf` 在“仅缺接口”时返回退出码 3；init 最多重试 10 次 × 3 秒（约 30 秒），其它配置错误立即失败 | genconf 退出码用例 |
+| 关闭 `anti_rp_filter` 后，已经生效的宽松模式不会恢复 | 记录每个接口的原值到状态目录，关闭时用 `sysctl -w` 还原并清理记录 | setup 往返用例 |
+| 卸载残留：nft 表、`/var/etc` 生成物 | `postrm` 删除表与生成物 | 代码审查 |
+| CI 里 SDK 地址写死 `.tar.xz`，而 24.10 实际是 `.tar.zst` | 从发布目录动态解析文件名，并安装 `zstd` | CI 用例 + 真实目录核对 |
+| LuCI 页面只能靠人眼验证 | 新增 Node 版 LuCI 运行时 mock，真实执行四个视图的 `load()` / `render()` / 按钮回调，断言 `uci.apply()` 与 `poll` 注册 | luci-js 用例（7 个断言） |
+| SIGHUP 后进程异常退出时无人兜底 | reload 后 1 秒检查进程存活，异常则自动 `start` | 代码审查（待真机） |
+| conntrack 只有一个钩子，没有使用说明 | 新增 `docs/CONNTRACKD.md`（含配置样例、防火墙、风险） | — |

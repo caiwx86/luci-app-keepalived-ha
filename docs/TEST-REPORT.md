@@ -2,7 +2,7 @@
 
 > 被测版本：2.0.0-r1（分支 `v2.0`）
 > 测试时间：2026-11-29
-> 结论：**43 / 43 断言通过**；代码级与配置级验证通过，**硬件/浏览器级待现场验收**（见 §7）。
+> 结论：**48 / 48 断言通过**；代码级与配置级验证通过，**硬件/浏览器级待现场验收**（见 §7）。
 
 ---
 
@@ -47,22 +47,24 @@
 ## 3. 结果汇总
 
 ```
-1..43
-# pass 43, fail 0
+1..48
+# pass 48, fail 0
 ```
 
 | 组 | 断言数 | 结果 |
 |---|---|---|
-| genconf（配置生成/校验） | 17 | 全部通过 |
+| genconf（配置生成/校验） | 18 | 全部通过 |
 | check（健康检查） | 3 | 全部通过 |
 | notify（状态/通知/联动） | 4 | 全部通过 |
 | status（状态 JSON） | 3 | 全部通过 |
-| setup（sysctl/防火墙） | 4 | 全部通过 |
+| setup（sysctl/防火墙） | 6 | 全部通过 |
 | migrate（v1 迁移） | 4 | 全部通过 |
 | static（语法/可移植性） | 4 | 全部通过 |
 | lint（keepalived 语法） | 2 | 全部通过 |
 | packaging（安装清单/版本一致性） | 2 | 全部通过 |
-| **合计** | **43** | **43 pass / 0 fail** |
+| luci-js（视图渲染） | 1 | 全部通过 |
+| ci（工作流） | 1 | 全部通过 |
+| **合计** | **48** | **48 pass / 0 fail** |
 
 ---
 
@@ -242,7 +244,7 @@ opkg install --force-reinstall luci-app-keepalived-ha_1.0-r4_all.ipk
 ```
 git clone https://github.com/caiwx86/luci-app-keepalived-ha.git
 cd luci-app-keepalived-ha
-dash tests/run.sh                       # 43 项
+dash tests/run.sh                       # 48 项
 cat tests/results/latest.tap            # 已保存的完整输出
 ```
 
@@ -261,3 +263,17 @@ cat tests/results/latest.tap            # 已保存的完整输出
 | 生成的配置通过指令白名单 | lint-1/2 |
 
 评审中未能由自动化验证的部分（LuCI 渲染、procd、真实 nft/fw4）仍列在 §7，需真机验收。
+
+---
+
+## 11. 第二轮修复验证（已知问题）
+
+| 修复点 | 用例 / 方式 | 结果 |
+|---|---|---|
+| 接口晚就绪时延长重试，且只对“缺接口”重试 | genconf 退出码 3 用例 | 通过 |
+| `rp_filter` 原值记录与还原 | setup 往返用例 | 通过 |
+| LuCI 四视图可渲染、按钮可用、`uci.apply()` 被调用 | luci-js（Node mock，真实执行视图源码） | 通过 |
+| CI 工作流结构、矩阵、动态 SDK 解析 | ci 用例（Ruby YAML 解析 + 内容断言） | 通过 |
+| 重复 VRID 判定、迁移、防火墙幂等 | 既有用例回归 | 通过 |
+
+仍未闭环（必须真机）：SIGHUP 后进程存活与 VIP 保持、procd 重启策略、真实 fw4/nft 加载、浏览器实际渲染。

@@ -40,8 +40,13 @@ ok 38 - static: menu.d and acl.d are valid JSON
 ok 39 - lint: generated config passes the keepalived directive whitelist
 ok 40 - lint: rejects the v1 'control_openclash' directive
 ok 41 - status: parses the genconf sidecar without field shifting
-ok 42 - packaging: every installed file exists and nothing is orphaned
-ok 43 - packaging: PKG_VERSION matches KA_VERSION (2.0.0)
+ok 42 - genconf: missing interface exits 3 (retryable at boot)
+ok 43 - setup: rp_filter loosened and original value remembered
+ok 44 - setup: disabling anti_rp_filter restores the original value
+ok 45 - luci-js: four views render, wire buttons and call uci.apply
+ok 46 - ci: workflow parses, matrix and SDK resolution are sane
+ok 47 - packaging: every installed file exists and nothing is orphaned
+ok 48 - packaging: PKG_VERSION matches KA_VERSION (2.0.0)
 
-1..43
-# pass 43, fail 0
+1..48
+# pass 48, fail 0

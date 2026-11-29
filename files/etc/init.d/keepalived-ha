@@ -9,9 +9,11 @@ STOP=10
 . /usr/libexec/keepalived-ha/lib.sh
 
 validate_config() {
-	if ! /usr/libexec/keepalived-ha/genconf.sh; then
+	/usr/libexec/keepalived-ha/genconf.sh
+	_rc=$?
+	if [ "$_rc" -ne 0 ]; then
 		ka_log err "generated configuration is invalid, keepalived NOT started"
-		return 1
+		return "$_rc"
 	fi
 	if command -v keepalived >/dev/null 2>&1; then
 		if ! keepalived -t -f "$KA_GEN_CONF" >/dev/null 2>&1; then
@@ -33,17 +35,23 @@ start_service() {
 	fi
 
 	# Generate and validate first: an invalid configuration must never take
-	# the service down or leave a half prepared host behind. At boot the LAN
-	# interface can still be missing, so retry a few times before giving up.
+	# the service down or leave a half prepared host behind.
+	#
+	# genconf exits 3 when the only problem is a not-yet-existing interface
+	# (VLAN/bridge/tunnel created after START=95). Wait up to ~30s for it,
+	# but fail immediately on a real configuration error.
 	_attempt=0
-	until validate_config; do
-		_attempt=$((_attempt + 1))
-		if [ "$_attempt" -ge 3 ]; then
-			ka_log err "configuration still invalid after $_attempt attempts, giving up"
-			return 1
+	while :; do
+		validate_config
+		_rc=$?
+		[ "$_rc" -eq 0 ] && break
+		if [ "$_rc" -eq 3 ] && [ "$_attempt" -lt 10 ]; then
+			_attempt=$((_attempt + 1))
+			ka_log warn "waiting for interface to appear (attempt $_attempt/10)"
+			sleep 3
+			continue
 		fi
-		ka_log warn "configuration invalid (attempt $_attempt/3), retrying in 2s"
-		sleep 2
+		return 1
 	done
 	/usr/libexec/keepalived-ha/setup.sh || ka_log warn "host preparation was incomplete"
 
@@ -78,8 +86,14 @@ reload_service() {
 
 	_pid=$(pgrep -f "keepalived.*$KA_GEN_CONF" 2>/dev/null | head -n 1)
 	if [ -n "$_pid" ] && kill -HUP "$_pid" 2>/dev/null; then
-		ka_log notice "keepalived reloaded with SIGHUP (pid $_pid)"
-		return 0
+		sleep 1
+		if kill -0 "$_pid" 2>/dev/null; then
+			ka_log notice "keepalived reloaded with SIGHUP (pid $_pid)"
+			return 0
+		fi
+		ka_log err "keepalived exited after SIGHUP, restarting"
+		start
+		return $?
 	fi
 
 	ka_log warn "reload not possible, restarting"

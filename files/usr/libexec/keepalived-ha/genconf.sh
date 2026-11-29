@@ -20,7 +20,9 @@ case "$1" in
 esac
 
 ERRORS=0
+IFACE_ERRORS=0
 err()  { ka_log err  "$*"; ERRORS=$((ERRORS + 1)); }
+iface_err() { ka_log err "$*"; ERRORS=$((ERRORS + 1)); IFACE_ERRORS=$((IFACE_ERRORS + 1)); }
 warn() { ka_log warn "$*"; }
 
 # need_int <label> <value> <min> <max>
@@ -139,7 +141,7 @@ fi
 # Local sanity: interface exists, VIP is not an address of the interface.
 if command -v ip >/dev/null 2>&1; then
 	if ! ip link show dev "$IFACE" >/dev/null 2>&1; then
-		err "interface '$IFACE' does not exist"
+		iface_err "interface '$IFACE' does not exist"
 	else
 		for a in $(ka_iface_ips "$IFACE" 4); do
 			[ "$a" = "$VIP" ] && err "VIP $VIP is already an address of $IFACE; the VIP must be a third address"
@@ -161,7 +163,15 @@ if [ -n "$CHECK_TARGETS" ] && [ "$ERRORS" -eq 0 ]; then
 	fi
 fi
 
-[ "$ERRORS" -eq 0 ] || { ka_log err "configuration rejected ($ERRORS error(s))"; exit 1; }
+if [ "$ERRORS" -gt 0 ]; then
+	ka_log err "configuration rejected ($ERRORS error(s))"
+	# Exit code 3 tells the init script that only interfaces are missing, so
+	# it can retry for a while instead of failing the service at boot.
+	if [ "$IFACE_ERRORS" -eq "$ERRORS" ]; then
+		exit 3
+	fi
+	exit 1
+fi
 
 # ---------------------------------------------------------------- helpers ---
 TMP=$(mktemp 2>/dev/null || printf '/tmp/ka-genconf.%s' "$$")

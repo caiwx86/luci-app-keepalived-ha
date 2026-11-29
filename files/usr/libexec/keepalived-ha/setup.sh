@@ -8,6 +8,7 @@
 . "$KA_LIBEXEC/fw.sh"
 
 [ -n "$KA_SYSCTL_FILE" ] || KA_SYSCTL_FILE="/etc/sysctl.d/90-keepalived-ha.conf"
+[ -n "$KA_RP_FILTER_DIR" ] || KA_RP_FILTER_DIR="/proc/sys/net/ipv4/conf"
 SYSCTL_FILE="$KA_SYSCTL_FILE"
 
 ka_ensure_dir "$KA_STATE_DIR"
@@ -28,9 +29,47 @@ build_sysctl() {
 	fi
 }
 
+rp_ifaces() {
+	_ifs=$(ka_cfg general interface br-lan)
+	if [ -f "$KA_STATE_DIR/instances" ]; then
+		_ifs="$_ifs $(awk -F'|' '{print $2}' "$KA_STATE_DIR/instances" 2>/dev/null | sort -u | tr '\n' ' ')"
+	fi
+	for _i in $_ifs; do printf '%s\n' "$_i"; done | sort -u
+}
+
+# Remember the original rp_filter value before loosening it, so turning the
+# option off can restore it without a reboot.
+rp_apply() {
+	for _i in $(rp_ifaces); do
+		[ -n "$_i" ] || continue
+		_f="$KA_RP_FILTER_DIR/$_i/rp_filter"
+		[ -f "$_f" ] || continue
+		_saved="$KA_STATE_DIR/rp_filter.$_i"
+		[ -f "$_saved" ] || cat "$_f" > "$_saved" 2>/dev/null
+		sysctl -w "net.ipv4.conf.$_i.rp_filter=2" >/dev/null 2>&1
+	done
+}
+
+rp_restore() {
+	for _s in "$KA_STATE_DIR"/rp_filter.*; do
+		[ -f "$_s" ] || continue
+		_i=$(basename "$_s" | sed 's/^rp_filter\.//')
+		_v=$(cat "$_s" 2>/dev/null)
+		if [ -n "$_v" ]; then
+			sysctl -w "net.ipv4.conf.$_i.rp_filter=$_v" >/dev/null 2>&1
+		fi
+		rm -f "$_s"
+	done
+}
+
 if command -v sysctl >/dev/null 2>&1; then
 	build_sysctl | ka_write_atomic "$SYSCTL_FILE" 2>/dev/null
 	sysctl -p "$SYSCTL_FILE" >/dev/null 2>&1 || ka_log warn "sysctl -p failed"
+	if ka_bool "$(ka_cfg general anti_rp_filter 1)"; then
+		rp_apply
+	else
+		rp_restore
+	fi
 fi
 
 # ---------------------------------------------------------------- firewall --

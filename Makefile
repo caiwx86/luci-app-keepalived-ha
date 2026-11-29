@@ -82,7 +82,11 @@ define Package/$(PKG_NAME)/postrm
 [ -n "$$IPKG_INSTROOT" ] && exit 0
 /etc/init.d/keepalived-ha disable 2>/dev/null
 rm -f /etc/sysctl.d/90-keepalived-ha.conf
+rm -f /var/etc/keepalived-ha.conf
 rm -rf /var/run/keepalived-ha
+if command -v nft >/dev/null 2>&1; then
+	nft delete table inet keepalived_ha 2>/dev/null
+fi
 exit 0
 endef
 

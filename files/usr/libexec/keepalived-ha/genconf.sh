@@ -270,7 +270,14 @@ emit_instance() {
 	printf '\nglobal_defs {\n\tenable_script_security\n\tscript_user root\n}\n'
 
 	if [ -n "$CHECK_TARGETS" ]; then
-		_TIMEOUT=$((CHECK_INTERVAL > 1 ? CHECK_INTERVAL - 1 : 1))
+		CHECK_TIMEOUT=$(ka_cfg general check_timeout 2)
+		case "$CHECK_TIMEOUT" in ''|*[!0-9]*) CHECK_TIMEOUT=2 ;; esac
+		[ "$CHECK_TIMEOUT" -ge 1 ] && [ "$CHECK_TIMEOUT" -le 10 ] || CHECK_TIMEOUT=2
+		# keepalived must wait longer than the script's own per-probe timeout,
+		# otherwise a single lost packet is reported as a script timeout.
+		_TIMEOUT=$((CHECK_TIMEOUT + 1))
+		[ "$_TIMEOUT" -gt "$CHECK_INTERVAL" ] && _TIMEOUT=$CHECK_INTERVAL
+		[ "$_TIMEOUT" -ge 1 ] || _TIMEOUT=1
 		printf '\nvrrp_script chk_ha {\n'
 		printf '\tscript "%s/check.sh"\n' "$KA_SCRIPTS"
 		printf '\tinterval %s\n' "$CHECK_INTERVAL"

@@ -20,6 +20,15 @@ case "$TIMEOUT" in ''|*[!0-9]*) TIMEOUT=2 ;; esac
 
 [ -n "$TARGETS" ] || exit 0
 
+# keepalived kills the script after the vrrp_script timeout; make sure a single
+# probe can never outlive that budget (genconf emits check_timeout + 1).
+INTERVAL=$(ka_cfg general check_interval 3)
+case "$INTERVAL" in ''|*[!0-9]*) INTERVAL=3 ;; esac
+[ "$INTERVAL" -ge 2 ] || INTERVAL=2
+BUDGET=$((INTERVAL - 1))
+P_TIMEOUT=$TIMEOUT
+[ "$P_TIMEOUT" -gt "$BUDGET" ] && P_TIMEOUT=$BUDGET
+
 count_colons() {
 	printf '%s' "$1" | tr -cd ':' | wc -c | tr -d ' '
 }
@@ -43,7 +52,7 @@ probe_ping() {
 	esac
 	[ -n "$_c" ] || _c=1
 	case "$_h" in ''|-*|*[!A-Za-z0-9_.:-]*) return 1 ;; esac
-	ping -c "$_c" -W "$TIMEOUT" -n -q "$_h" >/dev/null 2>&1
+	ping -c "$_c" -W "$P_TIMEOUT" -n -q "$_h" >/dev/null 2>&1
 }
 
 probe_tcp() {
@@ -67,9 +76,9 @@ probe_tcp() {
 	case "$_h" in ''|-*|*[!A-Za-z0-9_.:-]*) return 1 ;; esac
 	command -v nc >/dev/null 2>&1 || return 1
 	if [ "$(count_colons "$_h")" -gt 0 ]; then
-		nc -6 -w "$TIMEOUT" "$_h" "$_p" </dev/null >/dev/null 2>&1 && return 0
+		nc -6 -w "$P_TIMEOUT" "$_h" "$_p" </dev/null >/dev/null 2>&1 && return 0
 	fi
-	nc -w "$TIMEOUT" "$_h" "$_p" </dev/null >/dev/null 2>&1
+	nc -w "$P_TIMEOUT" "$_h" "$_p" </dev/null >/dev/null 2>&1
 }
 
 probe_http() {
@@ -78,11 +87,11 @@ probe_http() {
 		*) return 1 ;;
 	esac
 	if command -v curl >/dev/null 2>&1; then
-		curl -fsS -m "$TIMEOUT" -o /dev/null "$1" >/dev/null 2>&1
+		curl -fsS -m "$P_TIMEOUT" -o /dev/null "$1" >/dev/null 2>&1
 		return $?
 	fi
 	if command -v uclient-fetch >/dev/null 2>&1; then
-		uclient-fetch -q -T "$TIMEOUT" -O /dev/null "$1" >/dev/null 2>&1
+		uclient-fetch -q -T "$P_TIMEOUT" -O /dev/null "$1" >/dev/null 2>&1
 		return $?
 	fi
 	return 1
@@ -90,18 +99,11 @@ probe_http() {
 
 probe_cmd() {
 	if command -v timeout >/dev/null 2>&1; then
-		timeout "$TIMEOUT" sh -c "$1" >/dev/null 2>&1
+		timeout "$P_TIMEOUT" sh -c "$1" >/dev/null 2>&1
 		return $?
 	fi
 	sh -c "$1" >/dev/null 2>&1
 }
-
-# keepalived runs this script with a hard timeout; always return before it.
-BUDGET=$(ka_cfg general check_interval "$(ka_cfg main check_interval 3)")
-case "$BUDGET" in ''|*[!0-9]*) BUDGET=3 ;; esac
-[ "$BUDGET" -ge 2 ] && [ "$BUDGET" -le 60 ] || BUDGET=3
-BUDGET=$((BUDGET - 1))
-START=$(ka_now)
 
 PASSED=0
 FAILED=0
@@ -113,29 +115,38 @@ IFS=','
 set -- $TARGETS
 IFS=$_OLDIFS
 
+TMPD=$(mktemp -d 2>/dev/null) || { TMPD="/tmp/ka-check.$$"; mkdir -p "$TMPD"; }
+trap 'rm -rf "$TMPD"' EXIT INT TERM
+
+# Probe every target in parallel: the total runtime is the slowest probe
+# instead of the sum, so a single lost packet cannot make keepalived kill the
+# script. Each probe is already bounded by P_TIMEOUT.
+_i=0
 for t in "$@"; do
 	t=$(printf '%s' "$t" | sed 's/^ *//; s/ *$//')
 	[ -n "$t" ] || continue
+	_i=$((_i + 1))
+	(
+		kind=${t%%:*}
+		rest=${t#*:}
+		case "$kind" in
+			ping) probe_ping "$rest" ;;
+			tcp)  probe_tcp  "$rest" ;;
+			http) probe_http "$rest" ;;
+			cmd)  probe_cmd  "$rest" ;;
+			*)    false ;;
+		esac
+		echo $? > "$TMPD/$_i.rc"
+	) &
+done
+wait
 
-	ELAPSED=$(( $(ka_now) - START ))
-	if [ "$ELAPSED" -ge "$BUDGET" ]; then
-		ka_log warn "health check budget exhausted before $t"
-		FAILED=$((FAILED + 1))
-		DETAIL="$DETAIL$t:timeout "
-		continue
-	fi
-
-	kind=$(printf '%s' "$t" | cut -d: -f1)
-	rest=$(printf '%s' "$t" | cut -d: -f2-)
-
-	case "$kind" in
-		ping) probe_ping "$rest"; rc=$? ;;
-		tcp)  probe_tcp  "$rest"; rc=$? ;;
-		http) probe_http "$rest"; rc=$? ;;
-		cmd)  probe_cmd  "$rest"; rc=$? ;;
-		*)    rc=1 ;;
-	esac
-
+_j=0
+for t in "$@"; do
+	t=$(printf '%s' "$t" | sed 's/^ *//; s/ *$//')
+	[ -n "$t" ] || continue
+	_j=$((_j + 1))
+	rc=$(cat "$TMPD/$_j.rc" 2>/dev/null || echo 1)
 	if [ "$rc" = "0" ]; then
 		PASSED=$((PASSED + 1))
 		DETAIL="$DETAIL$t:ok "

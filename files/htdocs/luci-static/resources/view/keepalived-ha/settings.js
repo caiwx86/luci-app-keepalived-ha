@@ -200,6 +200,8 @@ return view.extend({
 		o = s.taboption('health', form.Value, 'check_timeout', T('单次超时（秒）', 'Per-check timeout (s)'));
 		o.default = '2';
 		o.datatype = 'range(1,10)';
+		o.description = T('探测并行执行，实际超时会被限制在“检查间隔 - 1”秒内',
+			'Probes run in parallel; the effective timeout is capped at interval-1');
 
 		o = s.taboption('health', form.Value, 'fail_threshold', T('失败次数', 'Fail threshold'));
 		o.default = '3';

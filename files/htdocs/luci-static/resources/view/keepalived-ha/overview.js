@@ -1,0 +1,163 @@
+'use strict';
+'require view';
+'require fs';
+'require poll';
+'require ui';
+
+var STATUS_CMD = '/usr/libexec/keepalived-ha/status.sh';
+var INITD = '/etc/init.d/keepalived-ha';
+
+function T(zh, en) {
+	var lang = '';
+	if (typeof L !== 'undefined' && L.env && (L.env.lang || L.env.language))
+		lang = L.env.lang || L.env.language;
+	else if (typeof document !== 'undefined' && document.documentElement)
+		lang = document.documentElement.getAttribute('lang') || '';
+	else if (typeof navigator !== 'undefined')
+		lang = navigator.language || '';
+	return String(lang).toLowerCase().indexOf('zh') === 0 ? zh : en;
+}
+
+function readStatus() {
+	return fs.exec(STATUS_CMD, [ '--json' ]).then(function (res) {
+		if (res.code !== 0)
+			throw new Error((res.stderr || '').trim() || 'status.sh exited with ' + res.code);
+		return JSON.parse(res.stdout || '{}');
+	});
+}
+
+function badge(text, kind) {
+	var color = { ok: '#2e7d32', bad: '#c62828', warn: '#ef6c00', idle: '#616161' }[kind] || '#616161';
+	return E('span', { 'style': 'color:%s;font-weight:bold'.format(color) }, [ text ]);
+}
+
+function row(label, value) {
+	return E('div', { 'style': 'margin:.3em 0' }, [
+		E('strong', {}, [ label + ': ' ]),
+		value
+	]);
+}
+
+return view.extend({
+	load: function () {
+		return readStatus().catch(function (e) { return { error: String(e.message || e) }; });
+	},
+
+	refresh: function () {
+		var self = this;
+		return readStatus().then(function (st) {
+			if (!self.statusNode || !self.statusNode.parentNode)
+				return;
+			var node = self.renderStatus(st);
+			self.statusNode.parentNode.replaceChild(node, self.statusNode);
+			self.statusNode = node;
+		}).catch(function () { /* keep the last known state */ });
+	},
+
+	handleAction: function (action) {
+		var self = this;
+		return fs.exec(INITD, [ action ]).then(function (res) {
+			if (res.code !== 0)
+				throw new Error((res.stderr || '').trim() || 'init script failed');
+			ui.addNotification(null, E('p', {}, T('已执行：', 'Issued: ') + action), 'info');
+			return self.refresh();
+		}).catch(function (e) {
+			ui.addNotification(null, E('p', {}, String(e.message || e)), 'danger');
+		});
+	},
+
+	peerValue: function (peer) {
+		var state;
+		if (peer.alive === true)
+			state = badge(T('在线', 'up'), 'ok');
+		else if (peer.alive === false)
+			state = badge(T('离线', 'down'), 'bad');
+		else
+			state = badge(T('未知', 'unknown'), 'idle');
+		return [ (peer.ip || '-') + ' ', state ];
+	},
+
+	renderStatus: function (st) {
+		if (st.error)
+			return E('div', { 'class': 'cbi-section' }, [
+				E('p', {}, T('无法读取状态：', 'Cannot read status: ') + st.error)
+			]);
+
+		var svc = st.service || {};
+		var cfg = st.config || {};
+		var peer = st.peer || {};
+		var checks = st.checks || {};
+		var fw = st.firewall || {};
+		var nodes = [];
+
+		nodes.push(E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, [ T('运行状态', 'Service status') ]),
+			row(T('服务', 'Service'), svc.running ? badge(T('运行中', 'running'), 'ok') : badge(T('已停止', 'stopped'), 'bad')),
+			row(T('角色', 'Role'), String(cfg.role || '-')),
+			row(T('VIP', 'VIP'), (cfg.vip || '-') + ' @ ' + (cfg.interface || '-')),
+			row(T('对端', 'Peer'), this.peerValue(peer)),
+			row(T('防火墙放行 VRRP', 'VRRP firewall rule'), fw.vrrp ? badge(T('已放行', 'present'), 'ok') : badge(T('缺失', 'missing'), 'bad')),
+			row(T('健康检查', 'Health checks'), checks.ok === true ? badge(T('正常', 'healthy'), 'ok') : (checks.ok === false ? badge(T('异常', 'failing'), 'bad') : badge(T('未配置', 'not configured'), 'idle'))),
+			(st.splitbrain ? E('p', { 'style': 'color:#c62828;font-weight:bold' }, [ T('检测到脑裂风险：收到来自其它 Master 的 VRRP 通告', 'Split-brain suspected: VRRP advertisements from a foreign master') ]) : '')
+		]));
+
+		var rows = (st.instances || []).map(function (i) {
+			return E('tr', { 'class': 'tr' }, [
+				E('td', { 'class': 'td' }, [ i.name ]),
+				E('td', { 'class': 'td' }, [ i.interface ]),
+				E('td', { 'class': 'td' }, [ i.vip || '-' ]),
+				E('td', { 'class': 'td' }, [ String(i.vrid) ]),
+				E('td', { 'class': 'td' }, [ String(i.priority) ]),
+				E('td', { 'class': 'td' }, [ i.state === 'MASTER' ? badge('MASTER', 'ok') : badge(i.state, 'idle') ]),
+				E('td', { 'class': 'td' }, [ i.bound ? badge(T('已绑定', 'bound'), 'ok') : badge(T('未绑定', 'not bound'), 'warn') ]),
+				E('td', { 'class': 'td' }, [ String(i.since || 0) + 's' ])
+			]);
+		});
+
+		nodes.push(E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, [ T('VRRP 实例', 'VRRP instances') ]),
+			E('table', { 'class': 'table' }, [
+				E('tr', { 'class': 'tr table-titles' }, [
+					E('th', { 'class': 'th' }, [ T('实例', 'Instance') ]),
+					E('th', { 'class': 'th' }, [ T('接口', 'Interface') ]),
+					E('th', { 'class': 'th' }, [ 'VIP' ]),
+					E('th', { 'class': 'th' }, [ 'VRID' ]),
+					E('th', { 'class': 'th' }, [ T('优先级', 'Priority') ]),
+					E('th', { 'class': 'th' }, [ T('状态', 'State') ]),
+					E('th', { 'class': 'th' }, [ T('VIP 绑定', 'VIP bound') ]),
+					E('th', { 'class': 'th' }, [ T('持续', 'Held') ])
+				])
+			].concat(rows.length ? rows : [ E('tr', { 'class': 'tr' }, [ E('td', { 'class': 'td', 'colspan': 8 }, [ T('暂无实例', 'no instances yet') ]) ]) ]))
+		]));
+
+		return E('div', {}, nodes);
+	},
+
+	render: function (data) {
+		var self = this;
+		this.statusNode = this.renderStatus(data);
+
+		var buttons = E('div', { 'class': 'cbi-page-actions' }, [
+			E('button', {
+				'class': 'cbi-button cbi-button-apply',
+				'click': ui.createHandlerFn(this, function () { return self.handleAction('restart'); })
+			}, [ T('重启服务', 'Restart') ]),
+			E('button', {
+				'class': 'cbi-button cbi-button-reset',
+				'click': ui.createHandlerFn(this, function () { return self.handleAction('stop'); })
+			}, [ T('停止服务', 'Stop') ]),
+			E('button', {
+				'class': 'cbi-button cbi-button-action',
+				'click': ui.createHandlerFn(this, function () { return self.handleAction('start'); })
+			}, [ T('启动服务', 'Start') ]),
+			E('button', {
+				'class': 'cbi-button',
+				'click': ui.createHandlerFn(this, function () { return self.refresh(); })
+			}, [ T('立即刷新', 'Refresh') ])
+		]);
+
+		poll.add(L.bind(this.refresh, this), 5);
+
+		return E('div', {}, [ this.statusNode, buttons ]);
+	}
+});

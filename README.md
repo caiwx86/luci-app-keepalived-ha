@@ -1,414 +1,243 @@
-# LuCI App: Keepalived HA
+# luci-app-keepalived-ha
 
-用于 OpenWrt/ImmortalWrt 的主路由高可用漂移控制，支持从路由故障检测、VIP 接管、OpenClash 控制等。
+OpenWrt / ImmortalWrt 双路由 **VRRP 高可用（VIP 漂移）** 管理套件，v2.0 为完全重写版本。
 
-## 功能
-- 支持 VRRP 虚拟 IP 漂移
-- 支持从路由健康检测
-- 故障自动接管 VIP
-- 恢复自动释放 VIP
-- 控制 OpenClash 启停
-- LuCI 页面配置与状态展示
+- 一台设备持有虚拟 IP（VIP），另一台随时待命；持有方故障时 VIP 在秒级内漂移
+- 配置由 UCI 生成，**不改写**你已有的 /etc/keepalived/keepalived.conf（升级时自动备份为 .v1.bak）
+- keepalived 由 procd 托管，进程异常自动拉起；改配置用 SIGHUP 热加载，**不丢 VIP**
 
-## 适配平台
-- ImmortalWrt MT7981 (RAX3000M eMMC)
-- s922x docker容器 (通用)
+---
 
-## 构建方式
-使用 GitHub Actions 自动生成 `.ipk` 包，或本地使用 SDK 编译。
+## 1. 架构
 
-## 安装方式
-- 通用安装包
-```bash
-opkg install luci-app-keepalived-ha_1.0-r1_all.ipk
 ```
-- ImmortalWrt MT7981
-```bash
-opkg install luci-app-keepalived-ha_1.0-r1_mt798x.ipk
+ LuCI (JS)  ──fs.exec──▶  /usr/libexec/keepalived-ha/status.sh   (JSON)
+     │                    /usr/libexec/keepalived-ha/diagnose.sh  (文本)
+     └──uci──▶ /etc/config/keepalived-ha
+                        │
+                 genconf.sh  (校验 + 生成)
+                        ▼
+              /var/etc/keepalived-ha.conf  ──▶  keepalived (procd 托管)
+                        ▲                              │
+                   keepalived -t 校验               notify.sh
+                                                       ├─ 状态文件（给 UI）
+                                                       ├─ hotplug-call keepalived-ha
+                                                       ├─ Webhook
+                                                       └─ 服务联动（start/stop）
+
+   watchdog.sh（procd 托管）：对端存活、防火墙规则回填、VIP 自愈、脑裂检测（可选）
 ```
-- 都安装失败：选择合适的SDK进行编译
-## 文件结构
-```bash
-luci-app-keepalived-ha/
-├── Makefile                             # 编译规则文件，定义包信息、依赖、安装文件路径及安装后脚本
-└── files
-    ├── etc/
-    │   ├── config/                      # UCI配置文件目录
-    │   │   └── keepalived-ha            # 存储keepalived-ha的UCI配置信息
-    │   ├── init.d/                      # 服务控制脚本目录
-    │   │   ├── failover_watchdog        # 路由监控服务控制脚本，用于管理监控进程的启停等
-    │   │   └── keepalived-ha            # keepalived-ha主服务控制脚本，负责服务的启用、禁用、启动、停止等
-    │   └── keepalived/                  # 核心脚本目录
-    │       ├── keepalived-ha-debug.sh   # 调试脚本，用于检查配置文件、提取参数、查看接口和进程状态等
-    │       ├── vip_manager.sh           # VIP管理脚本，实现VIP的绑定、解绑和状态检查功能
-    │       └── template/                # 配置模板目录
-    │           ├── failover_watchdog.sh # 主路由监控脚本模板，包含监控逻辑、故障检测与恢复处理等
-    │           ├── keepalived_main.conf # 主路由keepalived配置模板，定义主路由的VRRP等相关配置
-    │           ├── keepalived_peer.conf # 从路由keepalived配置模板，定义从路由的VRRP等相关配置
-    │           ├── vip_up.sh            # 从路由VIP绑定脚本模板，用于从路由绑定VIP时执行
-    │           └── vip_down.sh          # 从路由VIP解绑脚本模板，用于从路由解绑VIP时执行
-    └── usr/
-        └── lib/
-            └── lua/
-                └── luci/
-                    ├── controller/                   # 页面控制器目录
-                    │   └── keepalived-ha.lua         # 控制LuCI页面的路由和访问逻辑
-                    ├── model/                        # 配置数据模型目录
-                    │   └── cbi/
-                    │       └── keepalived-ha/
-                    │           ├── basic.lua         # 基本设置
-                    │           ├── logs.lua          # 日志
-                    │           ├── main.lua          # 主路由设置
-                    │           └── peer.lua          # 从路由设置
-                    └── view/                         # 页面模板目录
-                        └── keepalived-ha/
-                            ├── logs.htm              # 日志页面
-                            └── status.htm            # 运行状态
+
+关键设计取舍：
+
+| 设计 | 原因 |
+|---|---|
+| 用 keepalived 原生 `vrrp_script + track_script + weight` 做健康检查 | v1 用 `tcpdump` 解析 VRRP 报文 + 自研 ping 循环，脆弱且无法把“本机服务故障”变成真正的切换 |
+| 生成独立的 `/var/etc/keepalived-ha.conf`，`-f` 指定 | 不与官方 `luci-app-keepalived`（UCI 驱动）争抢 `/etc/keepalived/keepalived.conf` |
+| procd 托管 + `keepalived -t` 预校验 | 配置写错时宁可不启动，也不要 respawn 死循环 |
+| 改配置走 SIGHUP | `restart` 会**主动释放 VIP**，对生产是可感知的中断 |
+
+---
+
+## 2. 兼容性
+
+| 系统 | 包格式 | 状态 |
+|---|---|---|
+| OpenWrt 23.05.x | `.ipk` | 支持 |
+| OpenWrt 24.10.x | `.apk` | 支持（同一份 Makefile，由 SDK 决定产物） |
+| ImmortalWrt 23.05 / 24.10 | 同上 | 支持 |
+| OpenWrt 25.x snapshot | `.apk` | 预期可用（LuCI JS，无 Lua 依赖） |
+| v1.x | — | 升级时自动迁移配置，见 §9 |
+
+依赖：`keepalived`、`ip-full`、`nftables`、`rpcd`、`luci-base`。
+不再依赖 `tcpdump`、`bash`、`procps-ng-pkill`。
+
+---
+
+## 3. 安装
+
+```
+# 23.05
+opkg install luci-app-keepalived-ha_2.0.0-r1_all.ipk
+
+# 24.10+
+apk add --allow-untrusted luci-app-keepalived-ha-2.0.0-r1.apk
+```
+
+安装后自动：禁用官方 keepalived 服务（避免两个进程抢 VRRP）、启用本服务、执行配置迁移。
+
+手工编译（SDK）：
+
+```
+ln -s /path/to/luci-app-keepalived-ha package/luci-app-keepalived-ha
+make package/luci-app-keepalived-ha/compile V=s
 ```
 
 ---
 
-### 一键部署脚本
+## 4. 五分钟配置
 
-#### 🛠️ 主路由一键部署脚本
-主路由的角色是 **MASTER**，只在从路由失效时接管 VIP
+两台设备都要装，且 **VRID / 版本 / 通告间隔 / VIP 完全一致**。
 
+**主路由**（备用，优先级低）：
 
-保存为 `/etc/script/deploy_ha_main.sh`：
-
-```bash
-mkdir -p /etc/script && nano /etc/script/deploy_ha_main.sh && chmod +x /etc/script/deploy_ha_main.sh && sh /etc/script/deploy_ha_main.sh
+```
+uci set keepalived-ha.general.role='main'
+uci set keepalived-ha.general.priority='50'
+uci set keepalived-ha.general.vip='192.168.1.5'
+uci set keepalived-ha.general.interface='br-lan'
+uci set keepalived-ha.general.vrid='51'
+uci set keepalived-ha.general.peer_ip='192.168.1.3'
+uci commit keepalived-ha
+/etc/init.d/keepalived-ha restart
 ```
 
-```sh
-#!/bin/sh
+**从路由**（默认持有 VIP，优先级高）：同上，把 `role` 改为 `peer`、`priority` 改为 `100`、`peer_ip` 填主路由。
 
-### === 用户配置区域 === ###
-VIP="192.168.1.5"
-INTERFACE="br-lan"
-PRIORITY="50"
-PEER_IP="192.168.1.3"
-FAIL_THRESHOLD=3
-RECOVER_THRESHOLD=2
-CHECK_INTERVAL=5
-### ===================== ###
+VIP 必须是 **第三个地址**，不能等于任何一台设备的真实 IP（生成配置时会直接拒绝）。
 
-echo "[HA-Main] 开始部署主路由高可用配置..."
+---
 
-### 1. 系统参数
-grep -q '^net.ipv4.ip_nonlocal_bind=1$' /etc/sysctl.conf || echo 'net.ipv4.ip_nonlocal_bind=1' >> /etc/sysctl.conf
-sysctl -p
+## 5. 配置项
 
-### 2. nftables 防火墙
-cat <<EOF > /etc/nftables.conf
-table inet filter {
-    chain input {
-        type filter hook input priority 0; policy accept;
+`/etc/config/keepalived-ha` 的 `general` 段：
 
-        ct state established,related accept
-        iifname "lo" accept
-        ip protocol icmp accept
-        ip protocol 112 accept  # VRRP
-    }
-}
-EOF
-nft -f /etc/nftables.conf
-echo "[HA-Main] nftables 配置完成"
+| 选项 | 默认 | 说明 |
+|---|---|---|
+| `enabled` | 1 | 服务总开关 |
+| `role` | main | `main` / `peer`，只影响默认值与界面提示 |
+| `interface` | br-lan | 承载 VIP 的接口 |
+| `vip` / `vip_prefix` | 192.168.1.5 / 24 | 虚拟 IPv4 与掩码长度 |
+| `vip6` | - | 虚拟 IPv6，会额外生成 `native_ipv6` 实例 |
+| `vrid` | 51 | 1-255，两端必须一致 |
+| `priority` | 50 / 100 | 数值大的一方持有 VIP |
+| `advert_int` | 1 | 通告间隔（秒），两端一致 |
+| `vrrp_version` | 3 | 2 或 3；**两端必须一致**，否则双主 |
+| `auth_type` / `auth_pass` | none / - | 仅 v2 支持 PASS/AH，密码 ≤8 位字母数字 |
+| `preempt` / `preempt_delay` | 1 / 0 | 抢占及抢占延迟（吸收重启抖动，建议 30-60） |
+| `unicast` / `peer_ip` / `peer_ip6` | 0 / - / - | 单播模式，解决 IGMP snooping、AP 隔离导致组播不通 |
+| `instance_name` | VI_LAN | 实例名，出现在状态文件和日志里 |
+| `check_targets` | - | 健康检查目标，逗号分隔，见 §6 |
+| `check_mode` | all | `all` 全部通过才健康 / `any` 任一通过 |
+| `check_interval` | 3 | 检查间隔，同时是 keepalived `interval` |
+| `check_timeout` | 2 | 单个目标超时 |
+| `fail_threshold` / `recover_threshold` | 3 / 2 | keepalived `fall` / `rise` |
+| `health_weight` | -60 | 检查失败时的降权值，必须让 `priority + weight` 低于对端优先级 |
+| `control_service` | 1 | 服务联动总开关 |
+| `control_service_name` | openclash | `/etc/init.d/<名字>` |
+| `control_cmd_master` / `control_cmd_backup` | start / stop | 成为 MASTER / 回到 BACKUP 时执行 |
+| `control_custom_<动作>` | - | 自定义命令，优先于服务名 |
+| `notify_hotplug` | 1 | 触发 `hotplug-call keepalived-ha` |
+| `notify_webhook` / `notify_webhook_data` | - | POST 回调，支持 `@HOST@ @INSTANCE@ @STATE@` |
+| `watchdog_interval` | 10 | 看门狗周期 |
+| `splitbrain_detect` | 0 | 脑裂检测（需要 tcpdump，默认关闭） |
+| `anti_rp_filter` | 1 | 接口 rp_filter 设为宽松模式（2） |
+| `conntrack` | 0 | MASTER 时执行 `conntrackd -c`（实验） |
 
-### 3. Keepalived 配置
-mkdir -p /etc/keepalived
+多 VLAN：新增 `config instance 'vlan20'` 段，字段 `interface`、`vip`、`vip6`、`vrid`、`priority`、`peer_ip`、`vip_prefix`、`enabled`。
 
-cat <<EOF > /etc/keepalived/keepalived.conf
-vrrp_instance VI_1 {
-    state BACKUP
-    interface $INTERFACE
-    virtual_router_id 51
-    priority $PRIORITY
-    advert_int 1
-    authentication {
-        auth_type PASS
-        auth_pass 1111
-    }
-    virtual_ipaddress {
-        $VIP
-    }
-}
-EOF
+---
 
-### 4. 漂移检测脚本（嵌入变量）
-cat <<EOF > /etc/keepalived/failover_watchdog.sh
-#!/bin/sh
+## 6. 健康检查
 
-VIP="$VIP"
-INTERFACE="$INTERFACE"
-PEER_IP="$PEER_IP"
-FAIL_THRESHOLD=$FAIL_THRESHOLD
-RECOVER_THRESHOLD=$RECOVER_THRESHOLD
-CHECK_INTERVAL=$CHECK_INTERVAL
+`check_targets` 逗号分隔，任一格式：
 
-LOG="/tmp/log/failover_watchdog.log"
-FAIL_COUNT=0
-RECOVER_COUNT=0
-MAX_SIZE=1048576 # 1MB
+```
+ping:223.5.5.5         # 也可 ping:host:次数
+tcp:192.168.1.2:9090
+http:http://127.0.0.1:8080/health
+cmd:pgrep -f openclash
+```
 
-log() {
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] \$1" >> "\$LOG"
-}
+语义：**检查失败 → 本机优先级下降 → 对端接管 VIP**。这才是“主路由 WAN 断了，流量自动切到备机”的正确做法。
 
-log "[Watchdog] 启动监控脚本..."
+注意：
 
-rotate_log() {
-    if [ -f "\$LOG" ] && [ "\$(wc -c < "\$LOG")" -ge "\$MAX_SIZE" ]; then
-        tail -n 20 "\$LOG" > "\$LOG"
-        log "[Watchdog] 日志已清理，保留最近 20 行"
-    fi
-}
+- `health_weight` 必须足够大。例：从路由优先级 100、主路由 50，`weight` 至少要 ≤ -51 才能在故障时让位（默认 -60）。
+- 检查总耗时受 `check_interval - 1` 约束，超出预算的目标按失败处理，不会拖死 keepalived。
+- 不要配一堆远端探测，本机服务探活最可靠。
 
-while true; do
-    if ping -c 1 -W 1 -n -q "\$PEER_IP" >/dev/null 2>&1; then
-        log "[Watchdog] 从路由 \$PEER_IP 在线"
-        FAIL_COUNT=0
-        RECOVER_COUNT=\$((RECOVER_COUNT + 1))
+---
 
-        if ip -4 addr show "\$INTERFACE" | grep -q "\$VIP" && [ "\$RECOVER_COUNT" -ge "\$RECOVER_THRESHOLD" ]; then
-            log "[Watchdog] 从路由恢复，解绑 VIP \$VIP"
-            ip addr del "\$VIP/32" dev "\$INTERFACE"
-            RECOVER_COUNT=0
-            log "[Watchdog] 关闭主路由openclash"
-            /etc/init.d/openclash stop
-            uci set openclash.config.enable='0'
-            uci commit openclash
-        fi
-    else
-        log "[Watchdog] 从路由 \$PEER_IP 失联"
-        RECOVER_COUNT=0
-        FAIL_COUNT=\$((FAIL_COUNT + 1))
+## 7. 服务联动与通知
 
-        if ! ip -4 addr show "\$INTERFACE" | grep -q "\$VIP" && [ "\$FAIL_COUNT" -ge "\$FAIL_THRESHOLD" ]; then
-            log "[Watchdog] 接管 VIP \$VIP"
-            ip addr add "\$VIP/32" dev "\$INTERFACE"
-            FAIL_COUNT=0
-            log "[Watchdog] 启动主路由openclash"
-            uci set openclash.config.enable='1'
-            uci commit openclash
-            /etc/init.d/openclash start
-            uci set openclash.config.enable='0'
-            uci commit openclash
-        fi
-    fi
+- **服务联动**：成为 MASTER 时 `start`，回到 BACKUP 时 `stop`，默认对 `openclash`。可换成 `mwan3`、`adguardhome`、`nginx` 等任意 init 服务；也可用 `control_custom_start` 等自定义命令。
+- **hotplug**：`ACTION`（MASTER/BACKUP/FAULT）、`INSTANCE`、`HOST` 环境变量，脚本放 `/etc/hotplug.d/keepalived-ha/`。
+- **Webhook**：POST JSON，负载里可用 `@HOST@ @INSTANCE@ @STATE@`。Telegram 示例：
 
-    rotate_log
-    sleep "\$CHECK_INTERVAL"
-done
-EOF
+```
+uci set keepalived-ha.general.notify_webhook='https://api.telegram.org/bot<TOKEN>/sendMessage'
+uci set keepalived-ha.general.notify_webhook_data='{"chat_id":"<ID>","text":"@HOST@ @INSTANCE@ -> @STATE@"}'
+```
 
-chmod +x /etc/keepalived/failover_watchdog.sh
+Webhook 在后台执行，超时默认 5 秒，**不会阻塞 keepalived**。
 
-### 5. 自动启动脚本
-cat <<EOF > /etc/keepalived/keepalived_boot.sh
-#!/bin/sh
-CONF_SRC="/etc/keepalived/keepalived.conf"
-CONF_DST="/tmp/keepalived.conf"
-KEEPALIVED_BIN="/usr/sbin/keepalived"
-LOG="/tmp/log/keepalived_boot_main.log"
+---
 
-echo "== keepalived_boot.sh 被调用 ==" >> "\$LOG"
+## 8. 命令行
 
-if [ -f "\$CONF_SRC" ]; then
-    cp "\$CONF_SRC" "\$CONF_DST"
-    echo "[INFO] 配置文件已复制到 \$CONF_DST" >> "\$LOG"
-else
-    echo "[ERROR] 配置文件不存在：\$CONF_SRC" >> "\$LOG"
-    exit 1
-fi
-
-"\$KEEPALIVED_BIN" -n -f "\$CONF_DST" &
-echo "[INFO] Keepalived 已启动" >> "\$LOG"
-
-/etc/keepalived/failover_watchdog.sh &
-echo "[INFO] Watchdog 已启动" >> "\$LOG"
-EOF
-
-chmod +x /etc/keepalived/keepalived_boot.sh
-
-### 6. 添加到 rc.local
-sed -i '/keepalived_boot.sh/d' /etc/rc.local
-sed -i '/exit 0/i /etc/keepalived/keepalived_boot.sh' /etc/rc.local
-echo "[HA-Main] 已添加开机启动"
-
-### 7. 可选：封装为 init.d 服务（OpenWrt/ImmortalWrt）
-cat <<EOF > /etc/init.d/failover_watchdog
-#!/bin/sh /etc/rc.common
-START=99
-
-start() {
-    echo "[init.d] 启动 failover_watchdog"
-    /etc/keepalived/failover_watchdog.sh &
-}
-EOF
-
-chmod +x /etc/init.d/failover_watchdog
-/etc/init.d/failover_watchdog enable
-
-echo "[HA-Main] 主路由部署完成 ✅ 请重启设备验证 VIP 漂移逻辑是否生效"
+```
+/usr/libexec/keepalived-ha/genconf.sh --check      # 只校验配置
+/usr/libexec/keepalived-ha/genconf.sh --stdout     # 打印生成的 keepalived.conf
+/usr/libexec/keepalived-ha/status.sh --json        # 状态 JSON
+/usr/libexec/keepalived-ha/diagnose.sh             # 一页式诊断
+/usr/libexec/keepalived-ha/logs.sh 200             # 最近日志
 ```
 
 ---
 
-## ✅ 使用方法
+## 9. 从 v1 升级
 
-```sh
-sh /etc/script/deploy_ha_main.sh
-```
+1. 备份：`cp /etc/config/keepalived-ha /etc/config/keepalived-ha.bak`
+2. 两端都升级（建议先升级当前 **BACKUP** 的一侧）
+3. 安装新包，`uci-defaults` 会自动：
+   - 保留 v1 的 **VRRPv2 + PASS/1111** 线上协议，避免升级窗口内版本不一致 → 双主
+   - 迁移 `main.priority` / `main.peer_ip` / `peer.priority` / `peer.main_ip`
+   - 主路由保留 OpenClash 联动，从路由关闭联动（与 v1 行为一致）
+   - 清掉 `failover_watchdog` 和 `/etc/keepalived/template`
+4. 升级完成后，建议在两端同时切到 v3：`uci set keepalived-ha.general.vrrp_version='3'`（无认证更简单）
 
----
-
-## 🧪 验证主路由是否接管 VIP
-
-1. 启动从路由，确认 VIP 在从路由上绑定
-2. `killall keepalived` 或断电从路由
-3. 主路由应自动接管 VIP（通过 VRRP）
-
-验证：
-
-```bash
-tcpdump -i br-lan vrrp
-```
-```sh
-ip addr show br-lan | grep 192.168.1.5
-logread -f | grep keepalived
-```
+**回滚**：重新安装 v1 的 ipk 即可，v2 新增的 UCI 选项对 v1 无害；v1 的 `failover_watchdog` 需要重新启用。
 
 ---
 
-#### 从路由一键部署脚本
-##### 🛠️ 脚本路径建议
+## 10. 故障排查
 
-保存为 `/etc/script/deploy_ha_proxy.sh`：
-```bash
-mkdir -p /etc/script && nano /etc/script/deploy_ha_proxy.sh && chmod +x /etc/script/deploy_ha_proxy.sh && sh /etc/script/deploy_ha_proxy.sh
-```
-
-```sh
-#!/bin/sh
-
-### === 用户配置区域 === ###
-VIP="192.168.1.5"
-MAIN_ROUTER="192.168.1.2"
-PROXY_ROUTER="192.168.1.3"
-INTERFACE="eth0"
-### ===================== ###
-
-echo "[HA-Deploy] 开始部署从路由高可用架构..."
-
-### 1. 系统参数
-echo "net.ipv4.ip_nonlocal_bind=1" >> /etc/sysctl.conf
-sysctl -p
-
-### 2. nftables 防火墙
-cat <<EOF > /etc/nftables.conf
-table inet filter {
-    chain input {
-        type filter hook input priority 0; policy accept;
-        ct state established,related accept
-        iifname "lo" accept
-        ip protocol icmp accept
-        ip protocol 112 accept  # VRRP
-    }
-}
-EOF
-nft -f /etc/nftables.conf
-echo "[HA-Deploy] nftables 配置完成"
-
-### 3. Keepalived 配置
-mkdir -p /etc/keepalived
-
-cat <<EOF > /etc/keepalived/keepalived.conf
-vrrp_instance VI_1 {
-    state MASTER
-    interface $INTERFACE
-    virtual_router_id 51
-    priority 100
-    advert_int 1
-    authentication {
-        auth_type PASS
-        auth_pass 1111
-    }
-    virtual_ipaddress {
-        $VIP
-    }
-    notify_master "/etc/keepalived/vip_up.sh"
-    notify_backup "/etc/keepalived/vip_down.sh"
-    notify_fault "/etc/keepalived/vip_down.sh"
-}
-EOF
-
-### 4. VIP 漂移脚本
-cat <<EOF > /etc/keepalived/vip_up.sh
-#!/bin/sh
-logger -t keepalived "VIP $VIP 已绑定，从路由接管"
-ip addr add $VIP/24 dev $INTERFACE
-EOF
-
-cat <<EOF > /etc/keepalived/vip_down.sh
-#!/bin/sh
-logger -t keepalived "VIP $VIP 已解绑，回退主路由"
-ip addr del $VIP/24 dev $INTERFACE
-EOF
-
-chmod +x /etc/keepalived/vip_*.sh
-echo "[HA-Deploy] VIP 漂移脚本已配置"
-
-### 5. 自动启动脚本
-cat <<EOF > /etc/keepalived/keepalived_boot.sh
-#!/bin/sh
-CONF_SRC="/etc/keepalived/keepalived.conf"
-CONF_DST="/tmp/log/keepalived.conf"
-KEEPALIVED_BIN="/usr/sbin/keepalived"
-LOG="/tmp/log/keepalived_boot.log"
-
-echo "== keepalived_boot.sh 被调用 ==" >> "\$LOG"
-
-if [ -f "\$CONF_SRC" ]; then
-    cp "\$CONF_SRC" "\$CONF_DST"
-    echo "[INFO] 配置文件已复制到 \$CONF_DST" >> "\$LOG"
-else
-    echo "[ERROR] 配置文件不存在：\$CONF_SRC" >> "\$LOG"
-    exit 1
-fi
-
-"\$KEEPALIVED_BIN" -n -f "\$CONF_DST" &
-echo "[INFO] Keepalived 已启动" >> "\$LOG"
-
-sleep 2
-
-if ip addr show "$INTERFACE" | grep -q "$VIP"; then
-    echo "[INFO] VIP $VIP 已绑定" >> "\$LOG"
-else
-    echo "[WARN] VIP $VIP 未绑定，尝试手动绑定" >> "\$LOG"
-    ip addr add "$VIP"/24 dev "$INTERFACE" && \
-    echo "[INFO] VIP 手动绑定成功" >> "\$LOG" || \
-    echo "[ERROR] VIP 手动绑定失败" >> "\$LOG"
-fi
-EOF
-
-chmod +x /etc/keepalived/keepalived_boot.sh
-
-### 6. 添加到 rc.local
-sed -i '/keepalived_boot.sh/d' /etc/rc.local
-sed -i '/exit 0/i /etc/keepalived/keepalived_boot.sh' /etc/rc.local
-echo "[HA-Deploy] 已添加开机启动"
-echo "[HA-Deploy] 部署完成 ✅ 请重启设备验证 VIP 是否绑定成功"
-```
+| 现象 | 检查 | 处理 |
+|---|---|---|
+| 两端都 MASTER（脑裂） | `tcpdump -i br-lan -nn vrrp -c 5` | 对齐 `vrrp_version` / `vrid` / `advert_int` / VIP；确认 112 已放行；确认在同一广播域 |
+| 两端都 BACKUP | `logread \| grep keepalived` 看是否有 invalid advertisement | v2 时认证密码、VIP 列表必须一致 |
+| 切换后网页打不开 | VIP 上 53/网关是否可用 | DNS 也要跟着 VIP 走 |
+| 组播不通 | `nft list table inet keepalived_ha`；交换机 IGMP snooping | 开 `unicast=1` 并填 `peer_ip` |
+| 改了配置不生效 | `genconf.sh --check`；`diagnose.sh` | 配置非法时服务**不会**重启，日志里有原因 |
+| 健康检查永远不触发切换 | 算 `priority + weight` 是否低于对端 | 调大 `health_weight` 的绝对值 |
+| 升级后立刻双主 | 两端 `vrrp_version` 是否一致 | 先两端都升到 v2.0，再统一改 v3 |
 
 ---
 
-## 🧪 重启后验证
+## 11. 安全
 
-```sh
-cat /tmp/log/keepalived_boot.log
-ip addr show eth0 | grep 192.168.1.5
-logread -f | grep keepalived
-```
+- VRRPv3 **没有认证**：同广播域内任何人都能发 `priority=255` 抢走 VIP。生产环境请做端口隔离 / 独立 VLAN。
+- 需要认证时用 v2：`vrrp_version=2`、`auth_type=PASS`、`auth_pass`（≤8 位字母数字）。
+- `cmd:` 健康检查以 root 执行，UCI 只有 root 可写，不要把它暴露给非可信来源。
+- 本项目会写 `/etc/sysctl.d/90-keepalived-ha.conf`，并创建独立的 nft 表 `inet keepalived_ha`（只放行 112），不碰 fw4 的规则集。
 
 ---
+
+## 12. 生产树与测试资产
+
+生产树只保留运行所需内容（脚本、LuCI 页面、UCI 配置、Makefile、CI 构建），**不包含测试代码**。
+
+测试资产（桩程序、46 项断言、LuCI 运行时 mock、keepalived 指令 linter）归档在标签 `v2.0.0-tests`：
+
+```
+git fetch --tags
+git diff --stat v2.0.0-tests -- tests | tail -1     # 看一眼归档内容
+git checkout v2.0.0-tests -- tests                   # 需要时恢复
+```
+
+历史测试报告见 `docs/TEST-REPORT.md`（归档时 46 / 46 通过）。改动明细见 `docs/CHANGE-LIST.md`；会话同步见 `docs/CONNTRACKD.md`。
+
+## License
+
+MIT

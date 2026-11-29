@@ -1,0 +1,61 @@
+{
+	"admin/services/keepalived-ha": {
+		"title": "Keepalived HA",
+		"order": 60,
+		"action": {
+			"type": "alias",
+			"path": "admin/services/keepalived-ha/overview"
+		},
+		"depends": {
+			"acl": [ "luci-app-keepalived-ha" ]
+		}
+	},
+
+	"admin/services/keepalived-ha/overview": {
+		"title": "Overview",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "keepalived-ha/overview"
+		},
+		"depends": {
+			"acl": [ "luci-app-keepalived-ha" ]
+		}
+	},
+
+	"admin/services/keepalived-ha/settings": {
+		"title": "Settings",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "keepalived-ha/settings"
+		},
+		"depends": {
+			"acl": [ "luci-app-keepalived-ha" ]
+		}
+	},
+
+	"admin/services/keepalived-ha/instances": {
+		"title": "Instances",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "keepalived-ha/instances"
+		},
+		"depends": {
+			"acl": [ "luci-app-keepalived-ha" ]
+		}
+	},
+
+	"admin/services/keepalived-ha/logs": {
+		"title": "Logs",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "keepalived-ha/logs"
+		},
+		"depends": {
+			"acl": [ "luci-app-keepalived-ha" ]
+		}
+	}
+}

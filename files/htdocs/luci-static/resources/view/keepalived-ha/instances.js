@@ -66,6 +66,8 @@ return view.extend({
 						'class': 'cbi-button cbi-button-apply',
 						'click': ui.createHandlerFn(this, function () {
 							return map.save().then(function () {
+								return uci.apply();
+							}).then(function () {
 								return fs.exec(INITD, [ 'reload' ]);
 							}).then(function (res) {
 								if (res.code !== 0)

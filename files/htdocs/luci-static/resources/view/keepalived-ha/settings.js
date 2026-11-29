@@ -25,6 +25,8 @@ return view.extend({
 
 	apply: function (map) {
 		return map.save().then(function () {
+			return uci.apply();
+		}).then(function () {
 			return fs.exec(INITD, [ 'reload' ]);
 		}).then(function (res) {
 			if (res.code !== 0)
@@ -67,6 +69,11 @@ return view.extend({
 
 		o = s.option(form.Value, 'vip6', T('IPv6 VIP（可选）', 'IPv6 VIP (optional)'));
 		o.description = T('填写后会自动生成一个 native_ipv6 实例', 'A native_ipv6 instance is generated when set');
+
+		o = s.option(form.Value, 'vip6_prefix', T('IPv6 掩码长度', 'IPv6 prefix length'));
+		o.default = '64';
+		o.datatype = 'range(1,128)';
+		o.description = T('仅在有 IPv6 VIP 时生效', 'Only used when an IPv6 VIP is set');
 
 		o = s.option(form.Value, 'vrid', T('VRID', 'VRID'));
 		o.default = '51';
@@ -221,7 +228,9 @@ return view.extend({
 						'class': 'cbi-button cbi-button-save',
 						'click': ui.createHandlerFn(this, function () {
 							return map.save().then(function () {
-								ui.addNotification(null, E('p', {}, T('已保存，尚未生效', 'Saved, not applied yet')), 'info');
+								return uci.apply();
+							}).then(function () {
+								ui.addNotification(null, E('p', {}, T('已保存并提交', 'Saved and committed')), 'info');
 							});
 						})
 					}, [ T('保存', 'Save') ]),

@@ -2,29 +2,31 @@
 # SPDX-License-Identifier: MIT
 # Supervised side-keeper: peer liveness, firewall re-assert, VIP self-heal,
 # optional split-brain detection. It never manages VRRP state itself.
+#
+# Safety rules:
+#  - configuration is re-read every loop, so a reload is picked up here too
+#  - self-heal only runs while our keepalived is alive and the state is fresh
+#  - VIPs are re-added per instance, never blindly
 
 [ -n "$KA_LIBEXEC" ] || KA_LIBEXEC="/usr/libexec/keepalived-ha"
 . "$KA_LIBEXEC/lib.sh"
-
-INTERVAL=$(ka_cfg general watchdog_interval 10)
-case "$INTERVAL" in ''|*[!0-9]*) INTERVAL=10 ;; esac
-[ "$INTERVAL" -ge 5 ] && [ "$INTERVAL" -le 60 ] || INTERVAL=10
+. "$KA_LIBEXEC/fw.sh"
 
 ka_lock watchdog || { ka_log warn "another watchdog is already running"; exit 0; }
 
-IFACE=$(ka_cfg general interface br-lan)
-PEER_IP=$(ka_cfg general peer_ip "")
-VIP=$(ka_cfg general vip "")
-VIP_PREFIX=$(ka_cfg general vip_prefix 24)
-SPLIT=$(ka_cfg general splitbrain_detect 0)
-
-miss_counter=0
+INTERVAL=10
 tick=0
 
-ka_log notice "watchdog started (interval $INTERVAL s)"
+ka_log notice "watchdog started"
 
 while :; do
 	tick=$((tick + 1))
+
+	INTERVAL=$(ka_cfg general watchdog_interval 10)
+	case "$INTERVAL" in ''|*[!0-9]*) INTERVAL=10 ;; esac
+	[ "$INTERVAL" -ge 5 ] && [ "$INTERVAL" -le 60 ] || INTERVAL=10
+	PEER_IP=$(ka_cfg general peer_ip "")
+	SPLIT=$(ka_cfg general splitbrain_detect 0)
 
 	# --- peer liveness (cached for the UI) --------------------------------
 	if [ -n "$PEER_IP" ]; then
@@ -36,43 +38,56 @@ while :; do
 	fi
 
 	# --- firewall re-assert (every 6 ticks) -------------------------------
-	if [ $((tick % 6)) -eq 0 ] && command -v nft >/dev/null 2>&1; then
-		if ! nft list ruleset 2>/dev/null | grep -q 'ip protocol 112'; then
-			if nft insert rule inet fw4 input ip protocol 112 accept 2>/dev/null; then
-				ka_log warn "firewall lost the VRRP rule, re-added it"
-			fi
-		fi
+	if [ $((tick % 6)) -eq 0 ]; then
+		ka_nft_present || ka_nft_assert || ka_log warn "could not restore the VRRP firewall rule"
 	fi
 
-	# --- VIP self-heal for the primary instance ---------------------------
-	state=$(ka_state_get "$(ka_cfg general instance_name VI_LAN)")
-	if [ "$state" = "MASTER" ] && [ -n "$VIP" ]; then
-		if ka_vip_bound "$VIP" "$IFACE"; then
-			miss_counter=0
-		else
-			miss_counter=$((miss_counter + 1))
-			ka_log warn "MASTER without VIP ($miss_counter/3)"
-			if [ "$miss_counter" -ge 3 ]; then
-				if ip addr add "$VIP/$VIP_PREFIX" dev "$IFACE" 2>/dev/null; then
-					ka_log err "re-added missing VIP $VIP to $IFACE"
-				fi
-				miss_counter=0
+	# --- VIP self-heal, per instance --------------------------------------
+	if ka_keepalived_running && [ -f "$KA_STATE_DIR/instances" ]; then
+		while IFS='|' read -r _name _iface _vip _vrid _prio _prefix; do
+			[ -n "$_name" ] && [ -n "$_vip" ] && [ -n "$_iface" ] || continue
+			[ "$(ka_state_get "$_name")" = "MASTER" ] || continue
+
+			# A state file older than 60s means keepalived is restarting or
+			# gone: never re-add a VIP on stale information.
+			_age=$(ka_state_since "$_name")
+			[ "$_age" -le 60 ] || continue
+
+			_miss_file="$KA_STATE_DIR/miss.$_name"
+			if ka_vip_bound "$_vip" "$_iface"; then
+				rm -f "$_miss_file" 2>/dev/null
+				continue
 			fi
-		fi
+
+			_miss=$(cat "$_miss_file" 2>/dev/null || echo 0)
+			case "$_miss" in ''|*[!0-9]*) _miss=0 ;; esac
+			_miss=$((_miss + 1))
+			printf '%s\n' "$_miss" | ka_write_atomic "$_miss_file" 2>/dev/null
+
+			ka_log warn "MASTER without VIP $_vip on $_iface ($_miss/3)"
+			if [ "$_miss" -ge 3 ]; then
+				case "$_prefix" in ''|*[!0-9]*) _prefix=24 ;; esac
+				if ip addr add "$_vip/$_prefix" dev "$_iface" 2>/dev/null; then
+					ka_log err "re-added missing VIP $_vip to $_iface"
+				fi
+				rm -f "$_miss_file" 2>/dev/null
+			fi
+		done < "$KA_STATE_DIR/instances"
 	fi
 
 	# --- optional split-brain detection -----------------------------------
-	if ka_bool "$SPLIT" && [ "$state" = "MASTER" ] && command -v tcpdump >/dev/null 2>&1; then
-		seen=$(timeout 4 tcpdump -i "$IFACE" -nn -c 2 vrrp 2>/dev/null | awk '/IP/ {print $3}' | head -n 2)
-		own=$(ka_iface_ips "$IFACE" 4 | tr '\n' ' ')
-		foreign=0
-		for src in $seen; do
-			case " $own " in
+	_iface=$(ka_cfg general interface br-lan)
+	if ka_bool "$SPLIT" && command -v tcpdump >/dev/null 2>&1 && ka_keepalived_running; then
+		_seen=$(timeout 4 tcpdump -i "$_iface" -nn -c 2 vrrp 2>/dev/null | awk '/IP/ {print $3}' | head -n 2)
+		_own=$(ka_iface_ips "$_iface" 4 | tr '\n' ' ')
+		_foreign=0
+		for src in $_seen; do
+			case " $_own " in
 				*" $src "*) ;;
-				*) foreign=1 ;;
+				*) _foreign=1 ;;
 			esac
 		done
-		if [ "$foreign" = "1" ]; then
+		if [ "$_foreign" = "1" ]; then
 			ka_flag_set splitbrain 1
 			ka_log err "split-brain suspected: VRRP advertisements from a foreign master"
 		else

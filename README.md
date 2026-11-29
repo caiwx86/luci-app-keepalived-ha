@@ -3,7 +3,7 @@
 OpenWrt / ImmortalWrt 双路由 **VRRP 高可用（VIP 漂移）** 管理套件，v2.0 为完全重写版本。
 
 - 一台设备持有虚拟 IP（VIP），另一台随时待命；持有方故障时 VIP 在秒级内漂移
-- 配置由 UCI 生成，**不会覆盖**你已有的 /etc/keepalived/keepalived.conf
+- 配置由 UCI 生成，**不改写**你已有的 /etc/keepalived/keepalived.conf（升级时自动备份为 .v1.bak）
 - keepalived 由 procd 托管，进程异常自动拉起；改配置用 SIGHUP 热加载，**不丢 VIP**
 
 ---
@@ -208,7 +208,7 @@ Webhook 在后台执行，超时默认 5 秒，**不会阻塞 keepalived**。
 | 两端都 MASTER（脑裂） | `tcpdump -i br-lan -nn vrrp -c 5` | 对齐 `vrrp_version` / `vrid` / `advert_int` / VIP；确认 112 已放行；确认在同一广播域 |
 | 两端都 BACKUP | `logread \| grep keepalived` 看是否有 invalid advertisement | v2 时认证密码、VIP 列表必须一致 |
 | 切换后网页打不开 | VIP 上 53/网关是否可用 | DNS 也要跟着 VIP 走 |
-| 组播不通 | `nft list ruleset \| grep 112`；交换机 IGMP snooping | 开 `unicast=1` 并填 `peer_ip` |
+| 组播不通 | `nft list table inet keepalived_ha`；交换机 IGMP snooping | 开 `unicast=1` 并填 `peer_ip` |
 | 改了配置不生效 | `genconf.sh --check`；`diagnose.sh` | 配置非法时服务**不会**重启，日志里有原因 |
 | 健康检查永远不触发切换 | 算 `priority + weight` 是否低于对端 | 调大 `health_weight` 的绝对值 |
 | 升级后立刻双主 | 两端 `vrrp_version` 是否一致 | 先两端都升到 v2.0，再统一改 v3 |
@@ -220,14 +220,14 @@ Webhook 在后台执行，超时默认 5 秒，**不会阻塞 keepalived**。
 - VRRPv3 **没有认证**：同广播域内任何人都能发 `priority=255` 抢走 VIP。生产环境请做端口隔离 / 独立 VLAN。
 - 需要认证时用 v2：`vrrp_version=2`、`auth_type=PASS`、`auth_pass`（≤8 位字母数字）。
 - `cmd:` 健康检查以 root 执行，UCI 只有 root 可写，不要把它暴露给非可信来源。
-- 本项目会写 `/etc/sysctl.d/90-keepalived-ha.conf` 与 `/etc/nftables.d/30-keepalived-ha-vrrp.nft`，均为幂等写入，不会覆盖你的其它规则。
+- 本项目会写 `/etc/sysctl.d/90-keepalived-ha.conf`，并创建独立的 nft 表 `inet keepalived_ha`（只放行 112），不碰 fw4 的规则集。
 
 ---
 
 ## 12. 开发与测试
 
 ```
-dash tests/run.sh                     # 41 项自动化断言
+dash tests/run.sh                     # 43 项自动化断言
 python3 tests/lib/lint_keepalived_conf.py /var/etc/keepalived-ha.conf
 ```
 

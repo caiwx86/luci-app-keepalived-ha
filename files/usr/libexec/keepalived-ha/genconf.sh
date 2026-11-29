@@ -79,7 +79,10 @@ CHECK_TARGETS=$(ka_cfg general check_targets "")
 CHECK_MODE=$(ka_cfg general check_mode all)
 
 # ------------------------------------------------------------- validation ---
-ka_valid_vip "$VIP" || err "invalid VIP '$VIP'"
+if [ -z "$VIP" ] && [ -z "$VIP6" ]; then
+	err "a VIP (vip or vip6) is required"
+fi
+[ -n "$VIP" ] && { ka_valid_vip "$VIP" || err "invalid VIP '$VIP'"; }
 need_int "vip_prefix" "$VIP_PREFIX" 1 32
 need_int "vip6_prefix" "$VIP6_PREFIX" 1 128
 need_int "vrid" "$VRID" 1 255
@@ -123,8 +126,12 @@ else
 fi
 
 if ka_bool "$UNICAST"; then
-	ka_valid_ipv4 "$PEER_IP" || err "unicast requires a valid IPv4 peer_ip (got '$PEER_IP')"
-	[ "$PEER_IP" = "$VIP" ] && err "peer_ip must differ from the VIP"
+	if [ -n "$VIP" ]; then
+		ka_valid_ipv4 "$PEER_IP" || err "unicast requires a valid IPv4 peer_ip (got '$PEER_IP')"
+		[ "$PEER_IP" = "$VIP" ] && err "peer_ip must differ from the VIP"
+	else
+		ka_valid_ipv6 "$PEER_IP6" || err "an IPv6-only unicast setup requires a valid peer_ip6"
+	fi
 	[ -n "$UNICAST_SRC" ] && { ka_valid_ipv4 "$UNICAST_SRC" || err "invalid unicast_src '$UNICAST_SRC'"; }
 	[ -n "$PEER_IP6" ] && { ka_valid_ipv6 "$PEER_IP6" || err "invalid peer_ip6 '$PEER_IP6'"; }
 fi
@@ -201,8 +208,11 @@ emit_instance() {
 
 	[ -n "$CHECK_TARGETS" ] && printf '\ttrack_script {\n\t\tchk_ha\n\t}\n'
 
-	# sidecar consumed by status.sh and setup.sh
-	printf '%s\t%s\t%s\t%s\t%s\n' "$_inst" "$_if" "$_vip6" "$_vrid" "$_prio" >> "$TMP_IDX"
+	# sidecar consumed by status.sh, setup.sh and watchdog.sh:
+	# name|interface|vip|vrid|priority|prefix
+	_sidecar_vip="$_vip"
+	[ -n "$_sidecar_vip" ] || _sidecar_vip="$_vip6"
+	printf '%s|%s|%s|%s|%s|%s\n' "$_inst" "$_if" "$_sidecar_vip" "$_vrid" "$_prio" "$_prefix" >> "$TMP_IDX"
 
 	printf '\tnotify_master "%s/notify.sh"\n' "$KA_SCRIPTS"
 	printf '\tnotify_backup "%s/notify.sh"\n' "$KA_SCRIPTS"
@@ -234,7 +244,7 @@ instance_prefix() {
 	fi
 
 	INST_NAME=$(ka_cfg general instance_name VI_LAN)
-	emit_instance "$INST_NAME" "$IFACE" "$VRID" "$PRIO" "$VIP" "" "$PEER_IP" "$VIP_PREFIX" ""
+	[ -n "$VIP" ] && emit_instance "$INST_NAME" "$IFACE" "$VRID" "$PRIO" "$VIP" "" "$PEER_IP" "$VIP_PREFIX" ""
 	[ -n "$VIP6" ] && emit_instance "$(printf '%s_v6' "$INST_NAME")" "$IFACE" "$VRID" "$PRIO" "" "$VIP6" "" "$VIP_PREFIX" "$PEER_IP6"
 
 	# additional instances for multi VLAN setups: config instance 'vlan20'
@@ -254,9 +264,10 @@ instance_prefix() {
 		need_int "instance '$sec' vrid" "$_i_vrid" 1 255 || continue
 		need_int "instance '$sec' priority" "$_i_prio" 1 254 || continue
 		[ -n "$_i_vip" ] && { ka_valid_vip "$_i_vip" || { err "instance '$sec': invalid vip '$_i_vip'"; continue; }; }
+		[ -z "$_i_vip" ] && [ -z "$_i_vip6" ] && { err "instance '$sec': vip or vip6 is required"; continue; }
 		[ -n "$_i_vip6" ] && { ka_valid_ipv6 "$_i_vip6" || { err "instance '$sec': invalid vip6 '$_i_vip6'"; continue; }; }
 
-		emit_instance "$sec" "$_i_if" "$_i_vrid" "$_i_prio" "$_i_vip" "" "$_i_peer" "$_i_prefix" ""
+		[ -n "$_i_vip" ] && emit_instance "$sec" "$_i_if" "$_i_vrid" "$_i_prio" "$_i_vip" "" "$_i_peer" "$_i_prefix" ""
 		[ -n "$_i_vip6" ] && emit_instance "$(printf '%s_v6' "$sec")" "$_i_if" "$_i_vrid" "$_i_prio" "" "$_i_vip6" "" "$_i_prefix" "$_i_peer6"
 	done
 } > "$TMP"
@@ -264,10 +275,14 @@ instance_prefix() {
 # Duplicate VRIDs are only fatal inside the same address family: the IPv6
 # instance legitimately reuses the VRID of its IPv4 sibling.
 DUP=$(awk '
-	/^vrrp_instance/ { if (inst != "" && !v6) print vrid; inst = $2; vrid = ""; v6 = 0; next }
+	/^vrrp_instance/ {
+		if (inst != "") print iface " " vrid " " (v6 ? 6 : 4)
+		inst = $2; iface = ""; vrid = ""; v6 = 0; next
+	}
+	/^[ \t]*interface/ { iface = $2 }
 	/^[ \t]*virtual_router_id/ { vrid = $2 }
 	/^[ \t]*native_ipv6/ { v6 = 1 }
-	END { if (inst != "" && !v6) print vrid }
+	END { if (inst != "") print iface " " vrid " " (v6 ? 6 : 4) }
 ' "$TMP" | sort | uniq -d)
 if [ -n "$DUP" ]; then
 	ka_log err "duplicate virtual_router_id across instances: $DUP"
@@ -278,6 +293,7 @@ case "$MODE" in
 	stdout) cat "$TMP" ;;
 	check)  ka_log info "configuration is valid" ;;
 	*)      ka_write_atomic "$KA_GEN_CONF" < "$TMP" || ka_die "cannot write $KA_GEN_CONF"
+	        chmod 0600 "$KA_GEN_CONF" 2>/dev/null
 	        ka_write_atomic "$KA_STATE_DIR/instances" < "$TMP_IDX" 2>/dev/null
 	        ka_log notice "wrote $KA_GEN_CONF" ;;
 esac

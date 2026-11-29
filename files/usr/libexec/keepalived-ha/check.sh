@@ -2,6 +2,12 @@
 # SPDX-License-Identifier: MIT
 # Health probe used by keepalived vrrp_script.
 # Exit 0 = healthy, 1 = unhealthy. Writes a small status file for the UI.
+#
+# Target syntax (comma separated):
+#   ping:HOST[:COUNT]        ping:[fd00::1]:COUNT   IPv6 needs brackets
+#   tcp:HOST:PORT            tcp:[fd00::1]:53
+#   http:URL
+#   cmd:SHELL COMMAND
 
 [ -n "$KA_LIBEXEC" ] || KA_LIBEXEC="/usr/libexec/keepalived-ha"
 . "$KA_LIBEXEC/lib.sh"
@@ -12,21 +18,55 @@ TIMEOUT=$(ka_cfg general check_timeout 2)
 case "$TIMEOUT" in ''|*[!0-9]*) TIMEOUT=2 ;; esac
 [ "$TIMEOUT" -ge 1 ] && [ "$TIMEOUT" -le 10 ] || TIMEOUT=2
 
-# No configured target means "always healthy".
 [ -n "$TARGETS" ] || exit 0
 
+count_colons() {
+	printf '%s' "$1" | tr -cd ':' | wc -c | tr -d ' '
+}
+
 probe_ping() {
-	_h=$(printf '%s' "$1" | sed 's/:[0-9]*$//')
-	_c=$(printf '%s' "$1" | sed -n 's/.*:\([0-9][0-9]*\)$/\1/p')
+	_target="$1"
+	case "$_target" in
+		\[*\]:[0-9]*)
+			_h=$(printf '%s' "$_target" | sed 's/^\[//; s/\]:[0-9][0-9]*$//')
+			_c=$(printf '%s' "$_target" | sed -n 's/^\[.*\]:\([0-9][0-9]*\)$/\1/p')
+			;;
+		*)
+			if [ "$(count_colons "$_target")" -gt 1 ]; then
+				_h="$_target"
+				_c=1
+			else
+				_h=$(printf '%s' "$_target" | sed 's/:[0-9][0-9]*$//')
+				_c=$(printf '%s' "$_target" | sed -n 's/.*:\([0-9][0-9]*\)$/\1/p')
+			fi
+			;;
+	esac
 	[ -n "$_c" ] || _c=1
 	ping -c "$_c" -W "$TIMEOUT" -n -q "$_h" >/dev/null 2>&1
 }
 
 probe_tcp() {
-	_h=$(printf '%s' "$1" | cut -d: -f1)
-	_p=$(printf '%s' "$1" | cut -d: -f2)
+	_target="$1"
+	case "$_target" in
+		\[*\]:*)
+			_h=$(printf '%s' "$_target" | sed 's/^\[//; s/\]:.*$//')
+			_p=$(printf '%s' "$_target" | sed 's/^.*\]:/ /' | tr -d ' ')
+			;;
+		*)
+			if [ "$(count_colons "$_target")" -gt 1 ]; then
+				_h=$(printf '%s' "$_target" | sed 's/:[0-9][0-9]*$//')
+				_p=$(printf '%s' "$_target" | sed -n 's/.*:\([0-9][0-9]*\)$/\1/p')
+			else
+				_h=$(printf '%s' "$_target" | cut -d: -f1)
+				_p=$(printf '%s' "$_target" | cut -d: -f2)
+			fi
+			;;
+	esac
 	case "$_p" in ''|*[!0-9]*) return 1 ;; esac
 	command -v nc >/dev/null 2>&1 || return 1
+	if [ "$(count_colons "$_h")" -gt 0 ]; then
+		nc -6 -w "$TIMEOUT" "$_h" "$_p" </dev/null >/dev/null 2>&1 && return 0
+	fi
 	nc -w "$TIMEOUT" "$_h" "$_p" </dev/null >/dev/null 2>&1
 }
 
@@ -50,10 +90,8 @@ probe_cmd() {
 	sh -c "$1" >/dev/null 2>&1
 }
 
-# keepalived runs this script with a hard timeout; make sure we always return
-# before that deadline instead of being killed (a killed script counts as a
-# failed check and would demote the node for no reason).
-BUDGET=$(ka_cfg general check_interval 3)
+# keepalived runs this script with a hard timeout; always return before it.
+BUDGET=$(ka_cfg general check_interval "$(ka_cfg main check_interval 3)")
 case "$BUDGET" in ''|*[!0-9]*) BUDGET=3 ;; esac
 [ "$BUDGET" -ge 2 ] && [ "$BUDGET" -le 60 ] || BUDGET=3
 BUDGET=$((BUDGET - 1))
@@ -71,8 +109,6 @@ IFS=$_OLDIFS
 for t in "$@"; do
 	t=$(printf '%s' "$t" | sed 's/^ *//; s/ *$//')
 	[ -n "$t" ] || continue
-	kind=$(printf '%s' "$t" | cut -d: -f1)
-	rest=$(printf '%s' "$t" | cut -d: -f2-)
 
 	ELAPSED=$(( $(ka_now) - START ))
 	if [ "$ELAPSED" -ge "$BUDGET" ]; then
@@ -81,6 +117,9 @@ for t in "$@"; do
 		DETAIL="$DETAIL$t:timeout "
 		continue
 	fi
+
+	kind=$(printf '%s' "$t" | cut -d: -f1)
+	rest=$(printf '%s' "$t" | cut -d: -f2-)
 
 	case "$kind" in
 		ping) probe_ping "$rest"; rc=$? ;;

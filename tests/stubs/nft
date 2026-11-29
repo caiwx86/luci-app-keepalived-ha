@@ -1,4 +1,37 @@
-#!/bin/sh
-[ -n "$NFT_LOG" ] && printf '%s\n' "$*" >> "$NFT_LOG"
-[ -n "$NFT_OUTPUT" ] && printf '%s\n' "$NFT_OUTPUT"
-exit 0
+#!/usr/bin/env python3
+import os, sys
+
+args = sys.argv[1:]
+log = os.environ.get("NFT_LOG", "")
+if log:
+    with open(log, "a", encoding="utf-8") as fh:
+        fh.write(" ".join(args) + "\n")
+
+state = os.environ.get("NFT_STATE", "absent")
+
+if args and args[0] == "list":
+    if args[1] == "ruleset":
+        if state == "present":
+            print("table inet keepalived_ha {")
+            print("\tchain input {")
+            print("\t\tip protocol vrrp accept")
+            print("\t\tip6 nexthdr vrrp accept")
+            print("\t}")
+            print("}")
+            sys.exit(0)
+        sys.exit(1)
+    if args[1] == "table":
+        sys.exit(0 if state == "present" else 1)
+    if args[1] == "chain":
+        if state == "present":
+            print("table inet keepalived_ha {")
+            print("\tchain input {")
+            print("\t\ttype filter hook input priority filter - 10; policy accept;")
+            print("\t\tip protocol vrrp accept")
+            print("\t\tip6 nexthdr vrrp accept")
+            print("\t}")
+            print("}")
+            sys.exit(0)
+        sys.exit(1)
+
+sys.exit(0)

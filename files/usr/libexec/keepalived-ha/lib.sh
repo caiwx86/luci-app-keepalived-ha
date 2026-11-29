@@ -136,9 +136,9 @@ ka_vip_bound() {
 }
 
 ka_keepalived_running() {
-	pgrep -f "keepalived.*$KA_GEN_CONF" >/dev/null 2>&1 && return 0
-	pgrep -x keepalived >/dev/null 2>&1 && return 0
-	return 1
+	# Only count the instance that runs our generated configuration, never an
+	# unrelated keepalived (e.g. the official luci-app-keepalived service).
+	pgrep -f "keepalived.*$KA_GEN_CONF" >/dev/null 2>&1
 }
 
 ka_now() { date +%s; }

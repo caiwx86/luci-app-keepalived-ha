@@ -2,7 +2,7 @@
 
 > 被测版本：2.0.0-r1（分支 `v2.0`）
 > 测试时间：2026-11-29
-> 结论：**41 / 41 断言通过**；代码级与配置级验证通过，**硬件/浏览器级待现场验收**（见 §7）。
+> 结论：**43 / 43 断言通过**；代码级与配置级验证通过，**硬件/浏览器级待现场验收**（见 §7）。
 
 ---
 
@@ -47,8 +47,8 @@
 ## 3. 结果汇总
 
 ```
-1..41
-# pass 41, fail 0
+1..43
+# pass 43, fail 0
 ```
 
 | 组 | 断言数 | 结果 |
@@ -56,13 +56,13 @@
 | genconf（配置生成/校验） | 17 | 全部通过 |
 | check（健康检查） | 3 | 全部通过 |
 | notify（状态/通知/联动） | 4 | 全部通过 |
-| status（状态 JSON） | 2 | 全部通过 |
-| setup（sysctl/防火墙） | 3 | 全部通过 |
+| status（状态 JSON） | 3 | 全部通过 |
+| setup（sysctl/防火墙） | 4 | 全部通过 |
 | migrate（v1 迁移） | 4 | 全部通过 |
 | static（语法/可移植性） | 4 | 全部通过 |
 | lint（keepalived 语法） | 2 | 全部通过 |
 | packaging（安装清单/版本一致性） | 2 | 全部通过 |
-| **合计** | **41** | **41 pass / 0 fail** |
+| **合计** | **43** | **43 pass / 0 fail** |
 
 ---
 
@@ -109,8 +109,8 @@
 ### 4.5 setup（3）
 
 1. 写入 `ip_nonlocal_bind=1`。
-2. 写入持久化 `/etc/nftables.d` 片段（含 `ip protocol 112 accept`）。
-3. 运行时规则缺失时执行 `nft insert rule ... 112`。
+2. 创建独立 nft 表 `inet keepalived_ha` 并添加 112 放行规则。
+3. 表已存在时不再重复添加（幂等）。
 
 ### 4.6 migrate（4）
 
@@ -164,7 +164,7 @@
 | 通知/服务联动不阻塞 VRRP 线程 | 全部后台子 shell + 超时 + flock | 已验证（notify-4） |
 | 健康检查不会拖死 keepalived | 总预算 `check_interval - 1`，超预算记失败 | 已验证（check-1..3） |
 | 看门狗不与 keepalived 抢 VIP | 连续 3 次缺失才补绑，`ip addr add` 幂等 | 代码审查通过，待真机 |
-| 防火墙规则持久化 | nftables.d 片段 + firewall hotplug + 运行时兜底 | 已验证片段与兜底逻辑，**待真机** |
+| 防火墙规则持久化 | 独立 nft 表 + firewall hotplug + watchdog 回填 | 已验证创建/幂等逻辑，**待真机** |
 
 ---
 
@@ -175,7 +175,7 @@
 | 1 | procd 启动/重载/respawn | macOS 无 rc.common/procd | 真机 `/etc/init.d/keepalived-ha restart`，`ps` 看 procd 子进程 |
 | 2 | rpcd ACL | 无 rpcd | 非 root 会话打开页面，确认 403/正常 |
 | 3 | LuCI 页面渲染 | 无浏览器 | 4 个页面逐页点开，改一项配置保存并应用 |
-| 4 | fw4 对 nftables.d 的 include | 无 fw4 | `fw4 reload` 后 `nft list ruleset \| grep 112` |
+| 4 | 独立 nft 表与 fw4 共存 | 无 fw4 | `fw4 reload` 后 `nft list table inet keepalived_ha` |
 | 5 | SIGHUP 热加载保持 VIP | 无 keepalived | 改 priority → `ip a` 观察 VIP 不消失 |
 | 6 | apk postinst/conffiles | 无 apk | 24.10 安装/卸载/重装，确认配置不被覆盖 |
 | 7 | 真实 VRRP 切换 | 无对端 | 见下方清单 |
@@ -242,6 +242,22 @@ opkg install --force-reinstall luci-app-keepalived-ha_1.0-r4_all.ipk
 ```
 git clone https://github.com/caiwx86/luci-app-keepalived-ha.git
 cd luci-app-keepalived-ha
-dash tests/run.sh                       # 41 项
+dash tests/run.sh                       # 43 项
 cat tests/results/latest.tap            # 已保存的完整输出
 ```
+
+---
+
+## 10. 评审回归
+
+提交前做了一次独立只读评审，发现 5 个 P0、12 个 P1；修复后新增/调整的用例：
+
+| 回归点 | 用例 |
+|---|---|
+| 防火墙改为独立 nft 表（不再依赖 fw4 include 语义） | setup-1..4 |
+| sidecar 分隔符与字段顺序 | status-3（genconf → status 往返） |
+| 迁移不再强行把新装环境降级到 v2 | migrate-4 |
+| 重复 VRID 只按“同接口 + 同地址族”判定 | genconf-10 |
+| 生成的配置通过指令白名单 | lint-1/2 |
+
+评审中未能由自动化验证的部分（LuCI 渲染、procd、真实 nft/fw4）仍列在 §7，需真机验收。

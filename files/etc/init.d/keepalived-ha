@@ -69,18 +69,27 @@ service_triggers() {
 reload_service() {
 	# A SIGHUP makes keepalived re-read its configuration while keeping the
 	# VIP and the VRRP state, so a settings change does not flap the network.
-	if validate_config; then
-		_pid=$(pgrep -f "keepalived.*$KA_GEN_CONF" 2>/dev/null | head -n 1)
-		if [ -n "$_pid" ] && kill -HUP "$_pid" 2>/dev/null; then
-			ka_log notice "keepalived reloaded with SIGHUP (pid $_pid)"
-			return 0
-		fi
+	# A bad new configuration must never take a healthy instance down: keep
+	# the running process (and the VIP) and report the failure to the caller.
+	if ! validate_config; then
+		ka_log err "reload rejected, the running configuration is kept"
+		return 1
 	fi
+
+	_pid=$(pgrep -f "keepalived.*$KA_GEN_CONF" 2>/dev/null | head -n 1)
+	if [ -n "$_pid" ] && kill -HUP "$_pid" 2>/dev/null; then
+		ka_log notice "keepalived reloaded with SIGHUP (pid $_pid)"
+		return 0
+	fi
+
 	ka_log warn "reload not possible, restarting"
 	stop
 	start
 }
 
 stop_service() {
+	# Do not leave a MASTER state behind: the UI and the watchdog must not
+	# believe we still own the VIP after an explicit stop.
+	rm -f "$KA_STATE_DIR"/*.state 2>/dev/null
 	ka_log notice "service stopped"
 }

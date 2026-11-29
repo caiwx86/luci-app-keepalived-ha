@@ -212,12 +212,12 @@ t_duplicate_vrid() {
 	fixture; base_main
 	cat >> "$UCI_CONFIG" <<'EOF'
 config instance 'vlan20'
-	option interface 'eth1'
+	option interface 'br-lan'
 	option vip '10.0.0.5'
 	option vrid '51'
 EOF
 	gen --check
-	[ "$RC" != "0" ] && ok "genconf: duplicate VRID rejected" || no "genconf: duplicate VRID rejected" "exit=$RC"
+	[ "$RC" != "0" ] && ok "genconf: duplicate VRID on the same interface rejected" || no "genconf: duplicate VRID rejected" "exit=$RC"
 	cleanup
 }
 
@@ -396,7 +396,7 @@ config general 'general'
 	option interface 'br-lan'
 	option peer_ip '192.168.1.2'
 EOF
-	printf 'VI_LAN\tbr-lan\t192.168.1.5\t51\t100\n' > "$KA_STATE_DIR/instances"
+	printf 'VI_LAN|br-lan|192.168.1.5|51|100|24\n' > "$KA_STATE_DIR/instances"
 	printf 'state=MASTER\nts=%s\n' "$(date +%s)" > "$KA_STATE_DIR/VI_LAN.state"
 	printf '0 1\n' > "$KA_STATE_DIR/peer_alive"
 	IP_ADDRS="br-lan 4 192.168.1.1/24;br-lan 4 192.168.1.5/24" \
@@ -427,14 +427,28 @@ config general 'general'
 	option anti_rp_filter '1'
 EOF
 	: > "$FIX/nft.log"
-	KA_SYSCTL_FILE="$FIX/sysctl.conf" KA_NFT_FILE="$FIX/nft.nft" NFT_LOG="$FIX/nft.log" \
+	KA_SYSCTL_FILE="$FIX/sysctl.conf" NFT_LOG="$FIX/nft.log" NFT_STATE=absent \
 		dash "$BIN/setup.sh" >/dev/null 2>&1
 	grep -q 'ip_nonlocal_bind=1' "$FIX/sysctl.conf" 2>/dev/null \
 		&& ok "setup: ip_nonlocal_bind written" || no "setup: sysctl" "$(cat "$FIX/sysctl.conf" 2>/dev/null)"
-	grep -q 'ip protocol 112 accept' "$FIX/nft.nft" 2>/dev/null \
-		&& ok "setup: persistent nft include written" || no "setup: nft include" ""
-	grep -q 'insert rule inet fw4 input ip protocol 112 accept' "$FIX/nft.log" 2>/dev/null \
-		&& ok "setup: runtime firewall rule asserted" || no "setup: runtime rule" "$(cat "$FIX/nft.log" 2>/dev/null)"
+	grep -q 'add table inet keepalived_ha' "$FIX/nft.log" 2>/dev/null \
+		&& ok "setup: dedicated VRRP nft table created" || no "setup: nft table" "$(cat "$FIX/nft.log" 2>/dev/null)"
+	grep -q 'add rule inet keepalived_ha input ip protocol 112 accept' "$FIX/nft.log" 2>/dev/null \
+		&& ok "setup: VRRP protocol 112 rule added" || no "setup: nft rule" "$(cat "$FIX/nft.log" 2>/dev/null)"
+	cleanup
+}
+
+t_setup_firewall_idempotent() {
+	fixture
+	cat > "$UCI_CONFIG" <<'EOF'
+config general 'general'
+	option interface 'br-lan'
+EOF
+	: > "$FIX/nft.log"
+	KA_SYSCTL_FILE="$FIX/sysctl.conf" NFT_LOG="$FIX/nft.log" NFT_STATE=present \
+		dash "$BIN/setup.sh" >/dev/null 2>&1
+	! grep -q 'add table\|add chain\|add rule' "$FIX/nft.log" 2>/dev/null \
+		&& ok "setup: firewall assertion is idempotent" || no "setup: firewall idempotent" "$(cat "$FIX/nft.log")"
 	cleanup
 }
 
@@ -472,8 +486,11 @@ config general 'general'
 EOF
 	: > "$FIX/set.log"
 	KA_DRY_RUN=1 UCI_SET_LOG="$FIX/set.log" dash "$ROOT/files/etc/uci-defaults/90_luci-app-keepalived-ha" >/dev/null 2>&1
-	[ -s "$FIX/set.log" ] && no "migrate: fresh install changes nothing" "$(cat "$FIX/set.log")" \
-		|| ok "migrate: fresh install changes nothing"
+	# Backfilling missing defaults is fine; silently downgrading a modern
+	# configuration to VRRPv2 is not.
+	grep -q 'vrrp_version=2' "$FIX/set.log" \
+		&& no "migrate: fresh install must not force VRRPv2" "$(cat "$FIX/set.log")" \
+		|| ok "migrate: fresh install keeps the configured VRRP version"
 	cleanup
 }
 
@@ -565,6 +582,37 @@ EOF
 	cleanup
 }
 
+
+
+t_status_reads_genconf_sidecar() {
+	fixture
+	cat > "$UCI_CONFIG" <<'EOF'
+config general 'general'
+	option role 'main'
+	option vip '192.168.1.5'
+	option interface 'br-lan'
+	option vrid '51'
+	option priority '50'
+EOF
+	gen
+	[ "$RC" = "0" ] || { no "status: sidecar round trip" "$ERR"; return; }
+	printf 'state=MASTER\nts=%s\n' "$(date +%s)" > "$KA_STATE_DIR/VI_LAN.state"
+	IP_ADDRS="br-lan 4 192.168.1.1/24;br-lan 4 192.168.1.5/24" \
+		dash "$BIN/status.sh" --json > "$FIX/status.json" 2>/dev/null
+	python3 - "$FIX/status.json" <<'EOF'
+import json, sys
+d = json.load(open(sys.argv[1]))
+i = d["instances"][0]
+assert i["name"] == "VI_LAN", i
+assert i["vip"] == "192.168.1.5", i
+assert i["vrid"] == 51, i
+assert i["priority"] == 50, i
+assert i["bound"] is True, i
+EOF
+	[ "$?" = "0" ] && ok "status: parses the genconf sidecar without field shifting" \
+		|| no "status: sidecar round trip" "$(cat "$FIX/status.json")"
+	cleanup
+}
 
 # ------------------------------------------------------------- packaging ----
 t_makefile_paths() {

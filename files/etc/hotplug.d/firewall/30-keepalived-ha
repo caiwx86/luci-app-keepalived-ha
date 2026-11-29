@@ -1,8 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-# fw4 reload wipes runtime rules; re-assert the VRRP permit.
+# fw4 reload does not touch our table, but it may start after us at boot.
 [ "$ACTION" = "reload" ] || exit 0
-command -v nft >/dev/null 2>&1 || exit 0
-nft list ruleset 2>/dev/null | grep -q 'ip protocol 112' && exit 0
-nft insert rule inet fw4 input ip protocol 112 accept 2>/dev/null
+[ -x /usr/libexec/keepalived-ha/fw.sh ] && /usr/libexec/keepalived-ha/fw.sh
 exit 0

@@ -49,6 +49,7 @@ define Package/$(PKG_NAME)/install
 	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/status.sh $(1)/usr/libexec/keepalived-ha/
 	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/diagnose.sh $(1)/usr/libexec/keepalived-ha/
 	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/setup.sh $(1)/usr/libexec/keepalived-ha/
+	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/fw.sh $(1)/usr/libexec/keepalived-ha/
 	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/watchdog.sh $(1)/usr/libexec/keepalived-ha/
 	$(INSTALL_BIN) ./files/usr/libexec/keepalived-ha/logs.sh $(1)/usr/libexec/keepalived-ha/
 
@@ -69,6 +70,19 @@ define Package/$(PKG_NAME)/postinst
 #!/bin/sh
 [ -n "$$IPKG_INSTROOT" ] && exit 0
 [ -x /etc/uci-defaults/90_luci-app-keepalived-ha ] && /etc/uci-defaults/90_luci-app-keepalived-ha
+# prerm stopped the service during an upgrade: bring the HA pair back now
+# instead of waiting for the next reboot.
+/etc/init.d/keepalived-ha enable 2>/dev/null
+/etc/init.d/keepalived-ha restart >/dev/null 2>&1
+exit 0
+endef
+
+define Package/$(PKG_NAME)/postrm
+#!/bin/sh
+[ -n "$$IPKG_INSTROOT" ] && exit 0
+/etc/init.d/keepalived-ha disable 2>/dev/null
+rm -f /etc/sysctl.d/90-keepalived-ha.conf
+rm -rf /var/run/keepalived-ha
 exit 0
 endef
 

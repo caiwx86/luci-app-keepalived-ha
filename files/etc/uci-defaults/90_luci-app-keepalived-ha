@@ -3,19 +3,15 @@
 # First-boot / upgrade migration for luci-app-keepalived-ha.
 
 CFG="keepalived-ha"
-HAVE=$(uci -q get "$CFG.general.role")
 
 log() { logger -t "keepalived-ha" "migration: $1"; }
 
-if [ -z "$HAVE" ]; then
-	# Fresh install: the shipped defaults are already correct.
-	log "fresh install"
-else
-	# ---------------------------------------------------------- upgrade v1 --
-	LEGACY=0
-	[ -z "$(uci -q get "$CFG.general.vrrp_version")" ] && LEGACY=1
+# A v1 configuration never had vrrp_version, because v1 wrote keepalived.conf
+# directly and never generated one from UCI.
+LEGACY=0
+[ -z "$(uci -q get "$CFG.general.vrrp_version")" ] && LEGACY=1
 
-	if [ "$LEGACY" = "1" ]; then
+if [ "$LEGACY" = "1" ]; then
 		log "upgrading a v1 configuration"
 
 		# v1 generated keepalived.conf without a version statement, which means
@@ -55,10 +51,15 @@ else
 
 		# v1 polled the peer; the native VRRP state machine replaces that.
 		uci -q set "$CFG.general.check_targets="
-	fi
 
-	# Fill in options that are missing on any upgraded system.
-	for kv in \
+		# The old hand written configuration is kept as a backup for reference.
+		if [ -f /etc/keepalived/keepalived.conf ]; then
+			mv /etc/keepalived/keepalived.conf /etc/keepalived/keepalived.conf.v1.bak 2>/dev/null
+		fi
+fi
+
+# Fill in options that are missing on any system (fresh or upgraded).
+for kv in \
 		enabled=1 role=main vip=192.168.1.5 vip_prefix=24 interface=br-lan \
 		vrid=51 priority=50 advert_int=1 vrrp_version=3 auth_type=none \
 		preempt=1 preempt_delay=0 unicast=0 instance_name=VI_LAN \
@@ -74,9 +75,8 @@ else
 		if [ -z "$(uci -q get "$CFG.general.$k")" ]; then
 			uci -q set "$CFG.general.$k=$v"
 		fi
-	done
-	uci -q commit "$CFG"
-fi
+done
+uci -q commit "$CFG"
 
 # --------------------------------------------------------------- services ---
 [ -n "$KA_DRY_RUN" ] && exit 0
@@ -98,4 +98,9 @@ rm -f /etc/keepalived/keepalived-ha-debug.sh
 rm -f /etc/keepalived/vip_manager.sh
 
 /etc/init.d/keepalived-ha enable 2>/dev/null
+
+# This script is idempotent, but there is no reason to run it on every boot.
+case "$0" in
+	/etc/uci-defaults/*) rm -f "$0" ;;
+esac
 exit 0

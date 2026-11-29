@@ -20,12 +20,12 @@ v1 是“能跑起来”的脚本集合（bash 依赖、手写 keepalived.conf�
 | 服务管理 | `etc/init.d/keepalived-ha`（重写） | rc.common → procd；`keepalived -t` 预校验；SIGHUP 热加载；watchdog 作为第二实例 |
 | 健康检查 | `check.sh`（新增） | 支持 ping/tcp/http/cmd；总预算控制；结果落状态文件 |
 | 状态/通知 | `notify.sh`、`status.sh`、`logs.sh`（新增） | 状态机落盘、hotplug、Webhook（异步）、服务联动（去重） |
-| 主机准备 | `setup.sh`（新增） | sysctl.d、nftables.d 持久化规则、运行时兜底、rp_filter |
+| 主机准备 | `setup.sh` + `fw.sh`（新增） | sysctl.d、独立 nft 表（不依赖 fw4 内部结构）、rp_filter |
 | 守护 | `watchdog.sh`（新增） | 对端存活、防火墙回填、VIP 自愈、可选脑裂检测 |
 | 迁移 | `etc/uci-defaults/90_luci-app-keepalived-ha`（新增） | v1 配置迁移、协议版本保持 v2、清理旧文件 |
 | 前端 | `htdocs/.../view/keepalived-ha/*.js`（新增） | Lua CBI → LuCI JS，4 个页面 + menu.d + acl.d |
 | 打包 | `Makefile`（重写） | 依赖收敛、conffiles、postinst/prerm、apk/ipk 同源 |
-| 测试 | `tests/`（新增） | 41 项断言 + keepalived 指令 lint |
+| 测试 | `tests/`（新增） | 43 项断言 + keepalived 指令 lint |
 | 发布 | `.github/workflows/build.yml`（新增） | 23.05 / 24.10 SDK 双版本产物 |
 | 删除 | `etc/init.d/failover_watchdog`、`etc/keepalived/**`、`usr/lib/lua/**` | v1 实现全部移除 |
 
@@ -44,7 +44,7 @@ v1 是“能跑起来”的脚本集合（bash 依赖、手写 keepalived.conf�
 | UI 的 `preempt` 选项从未参与模板渲染 | 改了不生效 | 真正映射为 `nopreempt` / `preempt_delay N` |
 | `grep -qw $VIP` | VIP 192.168.1.5 误匹配 192.168.1.50 | 改 `ip -o addr` 精确比对（`ka_vip_bound`） |
 | `log $! > /var/run/*.pid` | PID 文件里是日志文本 | 由 procd 接管，不再自管 PID |
-| 组播放行规则 `nft add` / 重写 `/etc/nftables.conf` | fw4 reload 后规则丢失 → 脑裂 | 写入 `/etc/nftables.d/30-keepalived-ha-vrrp.nft` + 防火墙 hotplug + 运行时兜底 |
+| 组播放行规则靠 `nft add` / 重写 `/etc/nftables.conf`，fw4 reload 后丢失 → 脑裂 | 独立表 `inet keepalived_ha`（hook input priority -10）+ 防火墙 hotplug 回填；不使用 `/etc/nftables.d`，因为 fw4 会在声明自己的 chain 之前 include 这些文件，裸 `chain input` 会让 fw4 启动失败 |
 | VIP 掩码 /24 与 README /32 混用 | 漂移后绑定行为不一致 | 掩码可配（`vip_prefix`），VIP 交由 keepalived 统一管理 |
 | 依赖 `bash/tcpdump/procps-ng-pkill` | 镜像体积与安装失败面 | 依赖收敛为 keepalived/ip-full/nftables/rpcd/luci-base |
 
@@ -63,7 +63,7 @@ v1 是“能跑起来”的脚本集合（bash 依赖、手写 keepalived.conf�
 
 ### O4 UCI 化与共存
 
-- 生成物固定为 `/var/etc/keepalived-ha.conf`，`keepalived -f` 指定，**永不覆盖** `/etc/keepalived/keepalived.conf`（v1 会直接覆盖，且安装时禁用官方服务）。
+- 生成物固定为 `/var/etc/keepalived-ha.conf`，`keepalived -f` 指定，**不改写** `/etc/keepalived/keepalived.conf`（v1 升级时重命名为 `.v1.bak`）（v1 会直接覆盖，且安装时禁用官方服务）。
 - 安装时仍禁用官方 `/etc/init.d/keepalived`（两个 VRRP 进程会抢 112 端口），但保留其文件，卸载后可恢复。
 - 通知统一走 `hotplug-call keepalived-ha`，与官方包的 hotplug 约定一致，便于脚本复用。
 
@@ -119,7 +119,7 @@ v1 是“能跑起来”的脚本集合（bash 依赖、手写 keepalived.conf�
 
 回滚：
 
-- 重装 v1 的 ipk 即可；v2 写入的 `/etc/sysctl.d`、`/etc/nftables.d` 文件保留（无害，且对 v1 有帮助）。
+- 重装 v1 的 ipk 即可；`postrm` 会清理 `/etc/sysctl.d/90-keepalived-ha.conf` 与运行态目录。
 - 若 v1 依赖 `failover_watchdog`，需重新 `/etc/init.d/failover_watchdog enable`（文件已随 v1 包恢复）。
 
 ---
@@ -130,7 +130,7 @@ v1 是“能跑起来”的脚本集合（bash 依赖、手写 keepalived.conf�
 |---|---|---|---|
 | 配置写错导致服务不启动 | 用户手改 UCI | `genconf --check` + `keepalived -t` 双重校验，失败不启动且保留上次配置 | 低 |
 | 升级窗口双主 | 两端 `vrrp_version` 不一致 | 迁移强制保持 v2；文档要求先升 BACKUP | 中（依赖操作顺序） |
-| fw4 不加载 `/etc/nftables.d` 片段 | 非 fw4 系统/异常 | 运行时 `nft insert` 兜底 + 防火墙 hotplug 回填 | 低 |
+| fw4 重启后 nft 表被清 | `flush ruleset` 类操作 | 防火墙 hotplug + watchdog 每 60s 回填；表创建幂等 | 低 |
 | 通知/服务联动阻塞 keepalived | Webhook 慢 | 全部后台执行 + 超时 | 低 |
 | 看门狗与 keepalived 抢 VIP | MASTER 但 VIP 未绑定 | 连续 3 次（约 30s）才补绑，且 `ip addr add` 幂等 | 低 |
 | LuCI JS 未在真机验证 | 浏览器/rpcd ACL | 通过 `status.sh` 等 CLI 也可完整运维；测试报告列为待验收项 | 中 |
@@ -144,3 +144,35 @@ v1 是“能跑起来”的脚本集合（bash 依赖、手写 keepalived.conf�
 - 完整 gettext `po/` 与英文文档
 - conntrackd 一键配置生成（当前只做 MASTER 钩子）
 - 端到端集成测试（QEMU 双 OpenWrt + 真实 keepalived）
+
+---
+
+## 7. 独立代码评审驱动的修复
+
+v2 提交前做了一次独立评审（只读、按 P0/P1/P2 分级），下列问题已全部修复并补了回归用例：
+
+| 级别 | 问题 | 修复 |
+|---|---|---|
+| P0 | 往 `/etc/nftables.d` 写裸 `chain input`，fw4 会在自己的 chain 之前 include，重启后 fw4 直接失败 | 改为独立表 `inet keepalived_ha` |
+| P0 | LuCI 的 `map.save()` 只暂存不落盘，改配置实际没生效 | 保存后补 `uci.apply()` |
+| P0 | 用了不存在的 `L.poll`，概览/日志页渲染即抛异常 | 恢复 `require poll` |
+| P0 | 配置校验失败时 reload 仍会 stop，一个笔误就把 VIP 打掉 | 校验失败直接返回，保持运行中的实例 |
+| P0 | nft 会把 112 渲染成 `vrrp`，旧匹配永远失败，watchdog 每 60s 重复插规则 | 同时匹配 `112` 与 `vrrp` |
+| P1 | 实例 sidecar 用 tab 分隔且含空字段，字段整体错位（VIP 显示成 51） | 改管道分隔并写入真实 VIP，补往返用例 |
+| P1 | 概览页自动刷新一次后再也不更新 | 替换节点后重新赋值 |
+| P1 | keepalived 已死但状态仍是 MASTER 时，watchdog 会补绑 VIP | 自愈前要求进程存活且状态在 60s 内 |
+| P1 | watchdog 只在启动时读一次配置，改 VIP 后仍“治愈”旧地址 | 每轮重读 UCI |
+| P1 | 服务联动去重是全局的，v6 实例的 BACKUP 会停掉主实例启动的服务 | 去重键按实例名 |
+| P1 | 升级后 postinst 只 enable 不 start，服务一直停到重启 | postinst 直接 restart，并补 postrm 清理 |
+| P1 | IPv6-only 配置无法生成（vip 必填） | 允许只配 `vip6`，v4 实例自动省略 |
+| P1 | 不同接口复用同一 VRID 被误判为冲突 | 冲突键改为 `接口 + 地址族 + VRID` |
+| P1 | Webhook 模板替换未转义 | 值先做 JSON 转义 |
+| P1 | 生成的配置含 `auth_pass` 但权限 0644 | 改为 0600 |
+| P1 | IPv6 健康检查被“端口”解析吃掉 | 支持 `[v6]:port` 与裸 v6 |
+| P1 | 迁移脚本执行后不清理，每次启动都跑 | 执行成功自删除，旧 conf 备份为 `.v1.bak` |
+| P2 | 对端一行把 DOM 节点拼进字符串，页面显示 `[object HTMLSpanElement]` | 改为节点数组 |
+| P2 | `vip6_prefix` 缺 UI 与文档 | 补字段与说明 |
+| P2 | VIP 自愈只覆盖主实例 | 遍历全部实例 |
+| P2 | “是否运行”判断会误认可执行任意 keepalived | 只认带本配置文件进程 |
+
+未修复（已记入限制）：接口晚于服务就绪时的重试窗口仅约 4 秒；关闭 `anti_rp_filter` 后已生效的 `rp_filter` 需重启恢复。

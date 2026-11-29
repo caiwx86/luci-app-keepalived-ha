@@ -1,6 +1,7 @@
 'use strict';
 'require view';
 'require fs';
+'require poll';
 'require ui';
 
 var STATUS_CMD = '/usr/libexec/keepalived-ha/status.sh';
@@ -45,8 +46,11 @@ return view.extend({
 	refresh: function () {
 		var self = this;
 		return readStatus().then(function (st) {
-			if (self.statusNode)
-				self.statusNode.parentNode.replaceChild(self.renderStatus(st), self.statusNode);
+			if (!self.statusNode || !self.statusNode.parentNode)
+				return;
+			var node = self.renderStatus(st);
+			self.statusNode.parentNode.replaceChild(node, self.statusNode);
+			self.statusNode = node;
 		}).catch(function () { /* keep the last known state */ });
 	},
 
@@ -60,6 +64,17 @@ return view.extend({
 		}).catch(function (e) {
 			ui.addNotification(null, E('p', {}, String(e.message || e)), 'danger');
 		});
+	},
+
+	peerValue: function (peer) {
+		var state;
+		if (peer.alive === true)
+			state = badge(T('在线', 'up'), 'ok');
+		else if (peer.alive === false)
+			state = badge(T('离线', 'down'), 'bad');
+		else
+			state = badge(T('未知', 'unknown'), 'idle');
+		return [ (peer.ip || '-') + ' ', state ];
 	},
 
 	renderStatus: function (st) {
@@ -80,8 +95,8 @@ return view.extend({
 			row(T('服务', 'Service'), svc.running ? badge(T('运行中', 'running'), 'ok') : badge(T('已停止', 'stopped'), 'bad')),
 			row(T('角色', 'Role'), String(cfg.role || '-')),
 			row(T('VIP', 'VIP'), (cfg.vip || '-') + ' @ ' + (cfg.interface || '-')),
-			row(T('对端', 'Peer'), (peer.ip || '-') + ' ' + (peer.alive === true ? badge(T('在线', 'up'), 'ok') : (peer.alive === false ? badge(T('离线', 'down'), 'bad') : badge(T('未知', 'unknown'), 'idle')))),
-			row(T('防火墙放行 112', 'VRRP firewall rule'), fw.vrrp ? badge(T('已放行', 'present'), 'ok') : badge(T('缺失', 'missing'), 'bad')),
+			row(T('对端', 'Peer'), this.peerValue(peer)),
+			row(T('防火墙放行 VRRP', 'VRRP firewall rule'), fw.vrrp ? badge(T('已放行', 'present'), 'ok') : badge(T('缺失', 'missing'), 'bad')),
 			row(T('健康检查', 'Health checks'), checks.ok === true ? badge(T('正常', 'healthy'), 'ok') : (checks.ok === false ? badge(T('异常', 'failing'), 'bad') : badge(T('未配置', 'not configured'), 'idle'))),
 			(st.splitbrain ? E('p', { 'style': 'color:#c62828;font-weight:bold' }, [ T('检测到脑裂风险：收到来自其它 Master 的 VRRP 通告', 'Split-brain suspected: VRRP advertisements from a foreign master') ]) : '')
 		]));
@@ -141,9 +156,8 @@ return view.extend({
 			}, [ T('立即刷新', 'Refresh') ])
 		]);
 
-		L.poll.add(L.bind(this.refresh, this), 5);
+		poll.add(L.bind(this.refresh, this), 5);
 
 		return E('div', {}, [ this.statusNode, buttons ]);
-	},
-
+	}
 });

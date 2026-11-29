@@ -48,17 +48,16 @@ if [ -f "$KA_STATE_DIR/checks" ]; then
 fi
 CHK_TS=$(num_or_zero "$CHK_TS")
 
+. "$KA_LIBEXEC/fw.sh"
 FW=false
-if command -v nft >/dev/null 2>&1; then
-	nft list ruleset 2>/dev/null | grep -q 'ip protocol 112' && FW=true
-fi
+ka_nft_present && FW=true
 
 SB=false
 [ "$(ka_flag_get splitbrain)" = "1" ] && SB=true
 
 INST_JSON=""
 if [ -f "$KA_STATE_DIR/instances" ]; then
-	while IFS='	' read -r iname iifc ivip ivrid iprio; do
+	while IFS='|' read -r iname iifc ivip ivrid iprio iprefix; do
 		[ -n "$iname" ] || continue
 		ivrid=$(num_or_zero "$ivrid")
 		iprio=$(num_or_zero "$iprio")

@@ -1,6 +1,7 @@
 'use strict';
 'require view';
 'require fs';
+'require poll';
 'require ui';
 
 var LOGS = '/usr/libexec/keepalived-ha/logs.sh';
@@ -40,7 +41,7 @@ return view.extend({
 			'wrap': 'soft'
 		}, [ text || '' ]);
 
-		L.poll.add(L.bind(this.refresh, this), 10);
+		poll.add(L.bind(this.refresh, this), 10);
 
 		return E('div', {}, [
 			E('div', { 'class': 'cbi-section' }, [

@@ -43,7 +43,10 @@ fi
 WEBHOOK=$(ka_cfg general notify_webhook "")
 if [ -n "$WEBHOOK" ] && [ "$STATE" != "$PREV" ]; then
 	_DATA=$(ka_cfg general notify_webhook_data '{"text":"@HOST@ @INSTANCE@ @STATE@"}')
-	_DATA=$(printf '%s' "$_DATA" | sed -e "s|@HOST@|$HOST|g" -e "s|@INSTANCE@|$NAME|g" -e "s|@STATE@|$STATE|g")
+	_ESC_HOST=$(ka_json_escape "$HOST")
+	_ESC_NAME=$(ka_json_escape "$NAME")
+	_ESC_STATE=$(ka_json_escape "$STATE")
+	_DATA=$(printf '%s' "$_DATA" | sed -e "s|@HOST@|$_ESC_HOST|g" -e "s|@INSTANCE@|$_ESC_NAME|g" -e "s|@STATE@|$_ESC_STATE|g")
 	_WT=$(ka_cfg general notify_webhook_timeout 5)
 	case "$_WT" in ''|*[!0-9]*) _WT=5 ;; esac
 	(
@@ -59,7 +62,9 @@ fi
 
 # ---------------------------------------------------------- service control -
 SVC_ENABLED=$(ka_cfg general control_service 1)
-LAST=$(ka_flag_get "last_service_action")
+# Deduplicate per instance: a VI_LAN_v6 BACKUP must not stop the service that
+# VI_LAN started when it became MASTER.
+LAST=$(ka_flag_get "last_service_action.$NAME")
 if ka_bool "$SVC_ENABLED" && [ "$STATE" != "$PREV" ] && [ "$STATE" != "STOP" ]; then
 	case "$STATE" in
 		MASTER)
@@ -81,7 +86,7 @@ if ka_bool "$SVC_ENABLED" && [ "$STATE" != "$PREV" ] && [ "$STATE" != "STOP" ]; 
 	if [ "$LAST" = "$STATE" ]; then
 		ka_log debug "service action for $STATE already done, skipping"
 	else
-		ka_flag_set "last_service_action" "$STATE"
+		ka_flag_set "last_service_action.$NAME" "$STATE"
 		(
 			ka_lock "service" || exit 0
 			_custom=$(ka_cfg general "control_custom_$CMD" "")

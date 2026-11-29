@@ -7,6 +7,23 @@
 var STATUS_CMD = '/usr/libexec/keepalived-ha/status.sh';
 var INITD = '/etc/init.d/keepalived-ha';
 
+// 65 -> 1m 5s, 3725 -> 1h 2m, 90061 -> 1d 1h; at most two units.
+function fmtDuration(sec) {
+	sec = parseInt(sec, 10);
+	if (!(sec > 0))
+		return '0s';
+	var d = Math.floor(sec / 86400);
+	var h = Math.floor((sec % 86400) / 3600);
+	var m = Math.floor((sec % 3600) / 60);
+	var s = sec % 60;
+	var parts = [];
+	if (d) parts.push(d + 'd');
+	if (h) parts.push(h + 'h');
+	if (m) parts.push(m + 'm');
+	if (s || parts.length === 0) parts.push(s + 's');
+	return parts.slice(0, 2).join(' ');
+}
+
 function T(zh, en) {
 	var lang = '';
 	if (typeof L !== 'undefined' && L.env && (L.env.lang || L.env.language))
@@ -140,7 +157,7 @@ return view.extend({
 				E('td', { 'class': 'td' }, [ String(i.priority) ]),
 				E('td', { 'class': 'td' }, [ i.state === 'MASTER' ? badge('MASTER', 'ok') : badge(i.state, 'idle') ]),
 				E('td', { 'class': 'td' }, [ i.bound ? badge(T('已绑定', 'bound'), 'ok') : badge(T('未绑定', 'not bound'), 'warn') ]),
-				E('td', { 'class': 'td' }, [ String(i.since || 0) + 's' ])
+				E('td', { 'class': 'td' }, [ fmtDuration(i.since) ])
 			]);
 		});
 

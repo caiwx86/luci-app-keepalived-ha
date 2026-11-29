@@ -13,7 +13,10 @@ permissions:
 jobs:
   build:
     name: SDK ${{ matrix.version }}
-    runs-on: ubuntu-latest
+    # ubuntu-24.04+ images ship uutils-coreutils, whose "install --version"
+    # does not contain "GNU"; the OpenWrt SDK host prerequisite probe rejects
+    # it. 22.04 still ships GNU coreutils and builds both SDKs fine.
+    runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
@@ -49,7 +52,9 @@ jobs:
       - name: Host tool check
         run: |
           echo "install: $(command -v install || echo MISSING)"
-          install --version 2>&1 | head -n 1 || true
+          install --version 2>&1 | head -n 1
+          install --version 2>&1 | grep -q GNU || {
+            echo "::error::this runner does not provide GNU coreutils 'install'"; exit 1; }
 
       - name: Build package
         run: |
@@ -59,11 +64,8 @@ jobs:
           ./scripts/feeds install -a
           mkdir -p package/custom
           ln -s "$GITHUB_WORKSPACE" package/custom/luci-app-keepalived-ha
-          # The SDK host-prerequisite probe for GNU install is unreliable on
-          # some runner images; FORCE=1 is the official escape hatch (the SDK
-          # itself suggests it) and the build still fails on missing tools.
-          make defconfig FORCE=1
-          make package/custom/luci-app-keepalived-ha/compile V=s FORCE=1
+          make defconfig
+          make package/custom/luci-app-keepalived-ha/compile V=s
 
       - name: Collect artifacts
         run: |

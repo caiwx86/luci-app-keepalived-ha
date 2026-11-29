@@ -1,14 +1,19 @@
 'use strict';
 'require view';
 'require fs';
-'require poll';
 'require ui';
 
 var STATUS_CMD = '/usr/libexec/keepalived-ha/status.sh';
 var INITD = '/etc/init.d/keepalived-ha';
 
 function T(zh, en) {
-	var lang = (typeof L !== 'undefined' && L.env && L.env.lang) || navigator.language || 'en';
+	var lang = '';
+	if (typeof L !== 'undefined' && L.env && (L.env.lang || L.env.language))
+		lang = L.env.lang || L.env.language;
+	else if (typeof document !== 'undefined' && document.documentElement)
+		lang = document.documentElement.getAttribute('lang') || '';
+	else if (typeof navigator !== 'undefined')
+		lang = navigator.language || '';
 	return String(lang).toLowerCase().indexOf('zh') === 0 ? zh : en;
 }
 
@@ -136,12 +141,9 @@ return view.extend({
 			}, [ T('立即刷新', 'Refresh') ])
 		]);
 
-		poll.add(L.bind(this.refresh, this), 5);
+		L.poll.add(L.bind(this.refresh, this), 5);
 
 		return E('div', {}, [ this.statusNode, buttons ]);
 	},
 
-	handleSaveApply: null,
-	handleSave: null,
-	handleReset: null
 });

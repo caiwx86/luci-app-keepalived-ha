@@ -173,7 +173,6 @@ for t in "$@"; do
 	else
 		FAILED=$((FAILED + 1))
 		DETAIL="$DETAIL$t:fail "
-		ka_log notice "health probe failed: $t"
 	fi
 done
 
@@ -181,6 +180,19 @@ if [ "$MODE" = "any" ]; then
 	[ "$PASSED" -gt 0 ] && RC=0 || RC=1
 else
 	[ "$FAILED" -eq 0 ] && RC=0 || RC=1
+fi
+
+# Log only on state changes: a failing target would otherwise write a line
+# every check interval and flood both syslog and the local log file.
+if [ "$CLI" = "0" ]; then
+	PREV_OK=$(sed -n 's/^ok=//p' "$KA_STATE_DIR/checks" 2>/dev/null | head -n 1)
+	if [ "$RC" != "$PREV_OK" ]; then
+		if [ "$RC" = "0" ]; then
+			[ -n "$PREV_OK" ] && ka_log notice "health checks recovered: $DETAIL"
+		else
+			ka_log notice "health checks failing: $DETAIL"
+		fi
+	fi
 fi
 
 if [ "$CLI" = "1" ]; then

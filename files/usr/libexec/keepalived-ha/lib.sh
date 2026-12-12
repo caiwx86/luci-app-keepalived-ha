@@ -9,6 +9,9 @@ KA_VERSION="2.0.0"
 [ -n "$KA_STATE_DIR" ] || KA_STATE_DIR="/var/run/keepalived-ha"
 [ -n "$KA_GEN_CONF" ] || KA_GEN_CONF="/var/etc/keepalived-ha.conf"
 [ -n "$KA_LIBEXEC" ] || KA_LIBEXEC="/usr/libexec/keepalived-ha"
+# The syslog ring is small (64 KB by default) and rotates quickly on busy
+# routers, so keep a local copy of our own events as well.
+[ -n "$KA_LOG_FILE" ] || KA_LOG_FILE="/var/log/keepalived-ha.log"
 
 # ---------------------------------------------------------------- logging ---
 ka_log() {
@@ -22,6 +25,11 @@ ka_log() {
 	esac
 	if command -v logger >/dev/null 2>&1; then
 		logger -t "$KA_PKG" -p "user.$_ka_pri" "$*" 2>/dev/null
+	fi
+	mkdir -p "$(dirname "$KA_LOG_FILE")" 2>/dev/null
+	echo "$(date '+%Y-%m-%d %H:%M:%S') $_ka_lvl $*" >> "$KA_LOG_FILE" 2>/dev/null
+	if [ "$(wc -c < "$KA_LOG_FILE" 2>/dev/null || echo 0)" -gt 262144 ]; then
+		mv -f "$KA_LOG_FILE" "$KA_LOG_FILE.1" 2>/dev/null
 	fi
 	case "$_ka_lvl" in
 		warn|err) printf '%s\n' "$*" >&2 ;;

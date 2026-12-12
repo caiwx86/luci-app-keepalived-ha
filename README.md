@@ -297,6 +297,7 @@ git checkout v2.0.0-tests -- tests                   # 需要时恢复
 
 
 - 实时显示最近的 keepalived 相关 syslog（默认 300 行，最多 2000 行）
+- syslog 缓冲滚动时会回退显示 /var/log/keepalived-ha.log（最近 256 KB，自动轮转）
 
 ## 14. 功能详解
 
